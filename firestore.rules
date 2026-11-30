@@ -1,13 +1,39 @@
 rules_version = '2';
 
+// Copy of the LIVE Firestore security rules (Firebase console → Firestore → Rules).
+// Changing this file does nothing by itself — the rules must be published to Firebase.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+
+    function signedIn() { return request.auth != null; }
+
+    // Super Admin = role 'admin' on the caller's own users/{uid} record.
+    function isSuperAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
+
+    // Everything except the users collection: any signed-in portal user.
+    // (Screen-level permissions per role are handled inside the portal.)
+    match /{collection}/{rest=**} {
+      allow read, write: if signedIn() && collection != 'users';
+    }
+
+    // User records hold each person's role, so only a Super Admin may change them.
+    // Everyone signed in can read them (the portal needs names + roles).
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update, delete: if isSuperAdmin();
+      // One-time safety net in the portal: the owner account may create its own record if missing.
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.auth.token.email == 'rudi@combinedartists.co.za';
+    }
+
     match /supplier_registrations/{token} {
       allow get: if true;
-      allow write: if request.auth != null;
       allow update: if request.auth == null
         && resource.data.revoked != true
         && resource.data.status != 'finalised'
@@ -15,9 +41,9 @@ service cloud.firestore {
              .hasOnly(['regType','fields','status','updatedAt','finalisedAt'])
         && request.resource.data.status in ['in_progress','finalised'];
     }
+
     match /contract_signing_links/{token} {
       allow get: if true;
-      allow write: if request.auth != null;
       allow update: if request.auth == null
         && resource.data.revoked != true
         && resource.data.status != 'signed'

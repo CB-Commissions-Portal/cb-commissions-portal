@@ -1,4 +1,4 @@
-import{initializeApp}from'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+import{initializeApp,deleteApp}from'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
 import{getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,updateProfile}from'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
 import{getFirestore,doc,collection,onSnapshot,setDoc,updateDoc,getDoc,getDocs,deleteDoc,serverTimestamp,writeBatch,Timestamp}from'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import{getStorage,ref,uploadBytes,getDownloadURL}from'https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js';
@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.433';
+const BUILD_VERSION='3.10.434';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1860,7 +1860,24 @@ async function deleteUserFromDB(uid){
   }catch(e){showToast('Failed to remove user: '+e.message,true);}
 }
 
-async function createUser(email,pass,displayName,role){try{const cred=await createUserWithEmailAndPassword(auth,email,pass);await updateProfile(cred.user,{displayName});await setDoc(doc(db,'users',cred.user.uid),{email,displayName,role,createdAt:serverTimestamp()});showToast(displayName+' created successfully');await loadUsers();return{ok:true};}catch(e){return{ok:false,error:e.message.replace('Firebase:','').trim()};}}
+// Creates the login on a separate, temporary Firebase connection so the Super Admin stays signed in
+// as themselves (before v3.10.434 the admin was switched into the new person's account), and the
+// users/{uid} record is written by the Super Admin — the database rules only let a Super Admin write roles.
+async function createUser(email,pass,displayName,role){
+  let tmpApp=null;
+  try{
+    tmpApp=initializeApp(fbApp.options,'create-user-'+Date.now());
+    const tmpAuth=getAuth(tmpApp);
+    const cred=await createUserWithEmailAndPassword(tmpAuth,email,pass);
+    await updateProfile(cred.user,{displayName});
+    await setDoc(doc(db,'users',cred.user.uid),{email,displayName,role,createdAt:serverTimestamp()});
+    await signOut(tmpAuth).catch(()=>{});
+    showToast(displayName+' created successfully');
+    await loadUsers();
+    return{ok:true};
+  }catch(e){return{ok:false,error:e.message.replace('Firebase:','').trim()};}
+  finally{if(tmpApp)deleteApp(tmpApp).catch(()=>{});}
+}
 
 function updateComm(id,field,val){
   comms=comms.map(c=>c.id===id?{...c,[field]:val}:c);
