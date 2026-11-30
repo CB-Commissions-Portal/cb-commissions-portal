@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.435';
+const BUILD_VERSION='3.10.436';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -8537,6 +8537,11 @@ function csPreRecEps(ep){
   if(!tx)return[];
   return getEpNums().filter(n=>n!==Number(ep)&&isPreRecordEp(n)&&(preRecData[String(n)]||{}).rxDate===tx);
 }
+// Broadcast format badge (Normal / Extended) from the Episode Register — call sheet screen (v3.10.436)
+function csTypeBadge(ep,size=13){
+  const ext=epTypeOf(ep)==='extended';
+  return`<span style="font-size:${size}px;font-weight:800;padding:4px 12px;border-radius:4px;letter-spacing:.5px;white-space:nowrap;${ext?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${ext?'★ EXTENDED BROADCAST':'NORMAL BROADCAST'}</span>`;
+}
 function csEpTag(n){return`Episode ${n} | ${fmtDate(resolveDate(n))}`;}
 function csPreRecSched(ep,prs){
   // The standard pre-record day running order (written for 2 pre-records; adapts to 1 or 3+).
@@ -8651,7 +8656,7 @@ function renderCallSheet(epNums){
       return`<div class="cs-ep-pick" data-ep="${ep}" style="background:#f9fafb;border:2px solid ${hasSaved?'#e3b341':'#d1dae8'};border-radius:10px;padding:20px 24px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;margin-bottom:10px" onmouseover="this.style.borderColor='#e3b341';this.style.background='#eff6ff'" onmouseout="this.style.borderColor='${hasSaved?'#e3b341':'#d1dae8'}';this.style.background='#f9fafb'">
         <div><div style="font-size:22px;font-weight:900;color:${isPast?'#f85149':'#eaf0ff'};font-family:monospace">S${currentSeason} EP ${String(ep).padStart(2,'0')}</div>
         <div style="font-size:15px;color:#6b7280;margin-top:4px">${d?new Date(d+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'No date set'}</div></div>
-        <div style="display:flex;align-items:center;gap:12px">${csPreRecEps(ep).length?`<span style="font-size:13px;background:#ede9fe;color:#7c3aed;padding:4px 12px;border-radius:4px;border:1px solid #c4b5fd;font-weight:700">● PRE-RECORD DAY · EP ${csPreRecEps(ep).join(' & ')}</span>`:''}${hasSaved?'<span style="font-size:13px;background:#fffbeb;color:#b45309;padding:4px 12px;border-radius:4px;border:1px solid #fde68a;font-weight:700">HAS CALL SHEET</span>':''}${isLk?'<span style="font-size:13px;background:#f1f5f9;color:#334155;padding:4px 12px;border-radius:4px;border:1px solid #cbd5e1;font-weight:700">🔒 LOCKED</span>':''}<span style="color:#e3b341;font-size:26px">→</span></div>
+        <div style="display:flex;align-items:center;gap:12px">${epTypeOf(ep)==='extended'?csTypeBadge(ep):''}${csPreRecEps(ep).length?`<span style="font-size:13px;background:#ede9fe;color:#7c3aed;padding:4px 12px;border-radius:4px;border:1px solid #c4b5fd;font-weight:700">● PRE-RECORD DAY · EP ${csPreRecEps(ep).join(' & ')}</span>`:''}${hasSaved?'<span style="font-size:13px;background:#fffbeb;color:#b45309;padding:4px 12px;border-radius:4px;border:1px solid #fde68a;font-weight:700">HAS CALL SHEET</span>':''}${isLk?'<span style="font-size:13px;background:#f1f5f9;color:#334155;padding:4px 12px;border-radius:4px;border:1px solid #cbd5e1;font-weight:700">🔒 LOCKED</span>':''}<span style="color:#e3b341;font-size:26px">→</span></div>
       </div>`;
     }).join('');
     return`<div class="ep-wrap" style="padding:32px;max-width:640px;margin:0 auto"><h2 style="font-size:22px;font-weight:900;color:#111827;margin:0 0 24px 0">Studio Call Sheet — Select Episode</h2>${epList||'<div style="color:#9ca3af;font-size:17px">No episodes found.</div>'}</div>`;
@@ -8752,6 +8757,7 @@ function renderCallSheet(epNums){
     <div style="padding:12px 20px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:10;flex-wrap:wrap">
       <button class="btn" id="cs-back-btn" style="font-size:14px;padding:6px 14px">◀ Episodes</button>
       <div><span style="font-size:18px;font-weight:900;color:#e3b341;font-family:monospace">${epLabel}</span><span style="font-size:15px;color:#6b7280;margin-left:12px">${epDateFmt}</span></div>
+      ${csTypeBadge(ep)}
       <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${canEdit&&otherEps.length?`<select id="cs-copy-sel" style="background:#f9fafb;border:1px solid #d1dae8;color:#111827;padding:7px 12px;border-radius:6px;font-size:15px"><option value="">Copy from EP…</option>${otherEps.sort((a,b)=>b-a).map(n=>`<option value="${n}">EP ${String(n).padStart(2,'0')}</option>`).join('')}</select><button class="btn" id="cs-copy-btn" style="font-size:14px;padding:6px 14px;border-color:#c084fc;color:#c084fc">Copy</button>`:''}
         <button class="btn" id="cs-export-pdf-btn" style="font-size:14px;padding:6px 14px;border-color:#388bfd;color:#0066CC">⬇ Print / PDF</button>
@@ -13464,6 +13470,8 @@ function csExportPDF(){
     .doc-title{font-size:13pt;font-weight:900;color:#0077b6;display:block;text-align:right}
     .ep-num{font-size:20pt;font-weight:900;color:#111;font-family:monospace;display:block;text-align:right}
     .ep-date{font-size:9pt;color:#555;text-align:right;display:block}
+    .ep-type{font-size:9.5pt;font-weight:900;text-transform:uppercase;letter-spacing:.6px;color:#15803d;text-align:right;display:block;margin-top:3px}
+    .ep-type.ext{color:#b45309}
     /* Section titles */
     .sec-title{font-size:9pt;font-weight:900;text-transform:uppercase;letter-spacing:.8px;color:#fff;background:#0077b6;padding:6px 12px;margin-bottom:0}
     /* Anchors row — full width */
@@ -13504,6 +13512,7 @@ function csExportPDF(){
       <span class="doc-title">Studio Call Sheet &amp; Running Order</span>
       <span class="ep-num">${epLabel}</span>
       <span class="ep-date">${epDateFmt}</span>
+      <span class="ep-type${epTypeOf(ep)==='extended'?' ext':''}">${epTypeOf(ep)==='extended'?'★ Extended Broadcast':'Normal Broadcast'}</span>
     </div>
   </div>
   ${preRecs.length?`<div style="border:1px solid #7c3aed;background:#f5f3ff;color:#5b21b6;font-weight:900;font-size:9.5pt;padding:6px 12px;margin-bottom:10px;border-radius:4px;text-transform:uppercase;letter-spacing:.5px">Pre-Record Day — ${preRecs.map(n=>'EP '+n).join(' &amp; ')} + Live Broadcast EP ${ep}</div>`:''}
@@ -13563,7 +13572,7 @@ function csExportPDF(){
   <!-- Schedule - always top of page 2 -->
   <div style="page-break-before:always;padding-top:0">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:2px solid #0077b6">
-      <div style="font-size:10pt;font-weight:900;color:#0077b6;font-family:Calibri,Arial,sans-serif">${epLabel} &nbsp;·&nbsp; ${epDateFmt}</div>
+      <div style="font-size:10pt;font-weight:900;color:#0077b6;font-family:Calibri,Arial,sans-serif">${epLabel} &nbsp;·&nbsp; ${epDateFmt} &nbsp;·&nbsp; <span style="color:${epTypeOf(ep)==='extended'?'#b45309':'#15803d'}">${epTypeOf(ep)==='extended'?'★ EXTENDED BROADCAST':'NORMAL BROADCAST'}</span></div>
       <div style="font-size:9pt;color:#555;font-family:Calibri,Arial,sans-serif">Studio Call Sheet &amp; Running Order</div>
     </div>
   </div>
