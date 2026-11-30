@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.432';
+const BUILD_VERSION='3.10.433';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -305,7 +305,7 @@ let callSheetData={}; // {epNum: {anchor1,anchor1Time,anchor2,anchor2Time,direct
 // key defaulted to 'dark' but did nothing after the v3.10.175 light redesign.
 let appTheme=(()=>{try{return localStorage.getItem('cb_theme_v2')==='dark'?'dark':'light';}catch(e){return'light';}})();
 // Who sees the ☀/🌙 button while dark mode is being finished screen by screen. Add roles here to open it up.
-const DARK_MODE_ROLES=['admin'];
+const DARK_MODE_ROLES=['admin','deputyadmin'];
 function canUseDarkMode(){return DARK_MODE_ROLES.includes(currentRole);}
 let rosData={}; // {epNum: {items:[{type,label,content,duration}]}}
 let rosEpModal=false; // show episode picker modal
