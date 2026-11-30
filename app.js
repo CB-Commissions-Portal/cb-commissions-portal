@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.436';
+const BUILD_VERSION='3.10.437';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -10798,13 +10798,13 @@ function renderTranscripts(epNums){
         const linkedTd=linked?trForEp(linked,ep):null;
         const canCheck=['admin','deputyadmin'].includes(getEffectiveRole());
         const checkBtns=canCheck?`<div style="display:flex;gap:4px;flex-shrink:0">
-          <button class="btn tr-status-btn" data-key="${esc(block.itemKey)}" data-status="inprogress" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='inprogress'?'background:#FB2C36;border-color:#FB2C36;color:#fff':'color:#FB2C36;border-color:#fecaca'}">◐ IN PROGRESS</button>
-          <button class="btn tr-status-btn" data-key="${esc(block.itemKey)}" data-status="approved" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='approved'?'background:#34A6F4;border-color:#34A6F4;color:#fff':'color:#34A6F4;border-color:#bfdbfe'}">✓ APPROVED</button>
+          <button class="btn tr-status-btn${checkStatus==='inprogress'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="inprogress" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='inprogress'?'background:#FB2C36;border-color:#FB2C36;color:#fff':'color:#FB2C36;border-color:#fecaca'}">◐ IN PROGRESS</button>
+          <button class="btn tr-status-btn${checkStatus==='approved'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="approved" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='approved'?'background:#34A6F4;border-color:#34A6F4;color:#fff':'color:#34A6F4;border-color:#bfdbfe'}">✓ APPROVED</button>
         </div>`:'';
-        return`<div style="margin-bottom:10px;border:1px solid ${accent}40;border-radius:8px;overflow:hidden;background:${blockBg(block.itemType,checkStatus)}">
+        return`<div class="tr-card${checkStatus==='approved'?' tr-card--approved':checkStatus==='inprogress'?' tr-card--inprogress':''}" style="margin-bottom:10px;border:1px solid ${accent}40;border-radius:8px;overflow:hidden;background:${blockBg(block.itemType,checkStatus)}">
           <div style="padding:7px 14px;border-bottom:1px solid ${accent}30;display:flex;align-items:center;gap:10px">
-            <span style="font-size:12px;font-weight:800;color:${labelColor};text-transform:uppercase;letter-spacing:.5px;flex:1">${esc(block.itemLabel)}</span>
-            <span style="font-size:11px;background:${accent}20;color:${labelColor};padding:2px 6px;border-radius:3px;font-weight:700;text-transform:uppercase">${esc(block.itemType)}</span>
+            <span class="tr-card-label" style="font-size:12px;font-weight:800;color:${labelColor};text-transform:uppercase;letter-spacing:.5px;flex:1">${esc(block.itemLabel)}</span>
+            <span class="tr-card-chip" style="font-size:11px;background:${accent}20;color:${labelColor};padding:2px 6px;border-radius:3px;font-weight:700;text-transform:uppercase">${esc(block.itemType)}</span>
             ${checkBtns}
           </div>
           ${linked?`<div style="padding:6px 14px;background:${accent}08;border-bottom:1px solid ${accent}25;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -10816,7 +10816,7 @@ function renderTranscripts(epNums){
           </div>`:(block.itemType==='insert'?`<div style="padding:6px 14px;background:${accent}08;border-bottom:1px solid ${accent}25;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             ${readyEpComms.length?`<select class="tr-insert-pick" data-key="${esc(block.itemKey)}" style="flex:1;min-width:0;background:#f9fafb;border:1px solid #d1dae8;border-radius:4px;color:#111827;font-size:13px;padding:4px 8px;font-family:inherit"><option value="">— select commission transcript —</option>${readyEpComms.map(c=>`<option value="${esc(String(c.commNum))}">${esc(String(c.commNum))} · ${esc(c.storyName||'')}</option>`).join('')}</select><button class="btn tr-add-trans-btn" data-key="${esc(block.itemKey)}" style="font-size:12px;padding:3px 9px;background:#dcfce7;color:#16a34a;border-color:#86efac;white-space:nowrap">ADD TRANSCRIPT</button>`:`<span style="font-size:13px;color:#9ca3af;font-style:italic">No commission transcripts marked Ready for EP${ep}</span>`}
           </div>`:'')}
-          ${isFixed?`<div style="padding:10px 14px;font-size:15px;color:#9ca3af;font-style:italic">Fixed/break item — no dialogue</div>`:
+          ${isFixed?`<div class="tr-card-muted" style="padding:10px 14px;font-size:15px;color:#9ca3af;font-style:italic">Fixed/break item — no dialogue</div>`:
             `<textarea class="tr-live-area" data-key="${esc(block.itemKey)}" placeholder="Enter dialogue / transcript here…" style="width:100%;min-height:60px;height:auto;background:transparent;border:none;color:#111827;font-size:17px;padding:12px 14px;resize:none;outline:none;font-family:inherit;line-height:1.8;box-sizing:border-box;overflow:hidden;display:block">${esc(block.content||'')}</textarea>`}
         </div>`;
       }).join('')}

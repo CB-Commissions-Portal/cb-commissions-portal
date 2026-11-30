@@ -394,3 +394,18 @@ input[type="date"]{cursor:pointer}
 :root[data-theme="dark"] #notif-bell-btn span{border-color:var(--chrome)!important}
 :root[data-theme="dark"] .sidebar::-webkit-scrollbar-track{background:var(--chrome)}
 :root[data-theme="dark"] .sidebar::-webkit-scrollbar-thumb{background:#2a3648}
+
+/* Live Show Transcript cards in dark mode (v3.10.437) — light mode has no rules for these classes.
+   Approved = deep navy + blue accent; In Progress = deep red + red accent; text kept high-contrast. */
+:root[data-theme="dark"] .tr-card--approved{background:#13233f!important;border:1px solid rgba(59,130,246,.45)!important;border-left:4px solid #3b82f6!important}
+:root[data-theme="dark"] .tr-card--inprogress{background:#2a1518!important;border:1px solid rgba(248,113,113,.45)!important;border-left:4px solid #f87171!important}
+:root[data-theme="dark"] .tr-card--approved .tr-card-label{color:#bfdbfe!important}
+:root[data-theme="dark"] .tr-card--inprogress .tr-card-label{color:#fecaca!important}
+:root[data-theme="dark"] .tr-card--approved .tr-card-chip{background:#1d3a66!important;color:#dbeafe!important}
+:root[data-theme="dark"] .tr-card--inprogress .tr-card-chip{background:#4a1f24!important;color:#fee2e2!important}
+:root[data-theme="dark"] .tr-card .tr-live-area{color:#f1f5f9!important}
+:root[data-theme="dark"] .tr-card .tr-live-area::placeholder{color:#7c8a9e}
+:root[data-theme="dark"] .tr-card .tr-card-muted{color:#a9b4c4!important}
+:root[data-theme="dark"] .tr-status-btn[data-status="approved"].is-active{background:#2563eb!important;border-color:#93c5fd!important;color:#fff!important}
+:root[data-theme="dark"] .tr-status-btn[data-status="inprogress"].is-active{background:#dc2626!important;border-color:#fca5a5!important;color:#fff!important}
+:root[data-theme="dark"] .tr-status-btn:not(.is-active){background:transparent!important}
