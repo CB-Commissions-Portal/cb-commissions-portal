@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.431';
+const BUILD_VERSION='3.10.432';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -301,7 +301,12 @@ let invEditId=null; // id of invoice being edited, null when creating new
 let invDraft=null; // working copy of the invoice being created/edited — see invBlankLineItem()
 let invClientModal=null; // {id}|{id:null} — open state of the create/edit client modal; null = closed
 let callSheetData={}; // {epNum: {anchor1,anchor1Time,anchor2,anchor2Time,director,floorMgr,autocue,makeup,vt,engineer,prod,prodTime,studioFacs,items:[{time,description,responsible}]}}
-let appTheme=localStorage.getItem('cb_theme')||'dark'; // 'dark' or 'light'
+// Dark mode (beta, v3.10.432). New storage key so everyone starts in light — the old 'cb_theme'
+// key defaulted to 'dark' but did nothing after the v3.10.175 light redesign.
+let appTheme=(()=>{try{return localStorage.getItem('cb_theme_v2')==='dark'?'dark':'light';}catch(e){return'light';}})();
+// Who sees the ☀/🌙 button while dark mode is being finished screen by screen. Add roles here to open it up.
+const DARK_MODE_ROLES=['admin'];
+function canUseDarkMode(){return DARK_MODE_ROLES.includes(currentRole);}
 let rosData={}; // {epNum: {items:[{type,label,content,duration}]}}
 let rosEpModal=false; // show episode picker modal
 let rosCurrentEp=null; // currently viewed episode
@@ -2039,18 +2044,25 @@ function showToast(msg,err=false){
   else{render();}
 }
 
+// Colours live as named tokens in styles.css (light + dark values). dark-inline.css swaps the common
+// light colours typed directly into screens; it is only loaded while dark mode is on, so light mode is untouched.
 function applyTheme(){
   document.body.setAttribute('data-theme',appTheme);
   document.documentElement.setAttribute('data-theme',appTheme);
   document.documentElement.style.colorScheme=appTheme==='light'?'light':'dark';
+  let link=document.getElementById('dark-inline-css');
+  if(appTheme==='dark'&&!link){
+    link=document.createElement('link');link.id='dark-inline-css';link.rel='stylesheet';
+    link.href='dark-inline.css?v='+BUILD_VERSION;document.head.appendChild(link);
+  }else if(appTheme!=='dark'&&link){link.remove();}
 }
 function toggleTheme(){
   appTheme=appTheme==='dark'?'light':'dark';
-  localStorage.setItem('cb_theme',appTheme);
+  try{localStorage.setItem('cb_theme_v2',appTheme);}catch(e){}
   applyTheme();
   // Update button without full render
   const btn=document.getElementById('theme-toggle-btn');
-  if(btn)btn.textContent=appTheme==='dark'?'☀':'🌙';
+  if(btn){btn.textContent=appTheme==='dark'?'☀':'🌙';btn.title=appTheme==='dark'?'Switch to light mode':'Switch to dark mode (beta)';}
 }
 function render(){
   const _epWrap=document.querySelector('.ep-wrap');
@@ -2431,7 +2443,7 @@ function renderApp(){
       </div>`:''}
       <div class="user-chip">
         <button id="help-btn" style="background:none;border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.7);border-radius:50%;width:26px;height:26px;font-size:15px;font-weight:900;cursor:pointer;margin-right:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center" title="How To Guide">?</button>
-        <button id="theme-toggle-btn" style="background:none;border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.7);border-radius:50%;width:26px;height:26px;font-size:15px;cursor:pointer;margin-right:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center" title="Toggle theme">${appTheme==='dark'?'☀':'🌙'}</button>
+        ${canUseDarkMode()?`<button id="theme-toggle-btn" style="background:none;border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.7);border-radius:50%;width:26px;height:26px;font-size:15px;cursor:pointer;margin-right:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center" title="${appTheme==='dark'?'Switch to light mode':'Switch to dark mode (beta)'}">${appTheme==='dark'?'☀':'🌙'}</button>`:''}
         <span style="font-size:11px;color:rgba(255,255,255,.55);margin-right:8px;font-family:'JetBrains Mono',monospace;font-weight:700">v${BUILD_VERSION}</span>
         <div class="avatar" style="background:${rm.bg};color:${rm.color}">${initials(currentUser.displayName||currentUser.email)}</div>
         <div><div class="u-name">${esc(currentUser.displayName||currentUser.email)}</div><div class="u-role-lbl" style="color:${rm.color}">${previewRole?`Previewing: ${ROLE_META[previewRole].label}`:rm.label}</div></div>
@@ -15332,11 +15344,7 @@ document.addEventListener('keydown',function ppTabHandler(e){
 // Theme and Help buttons — delegated since they're in the topbar
 document.addEventListener('click',function globalBtnHandler(e){
   if(e.target.id==='theme-toggle-btn'||e.target.closest('#theme-toggle-btn')){
-    appTheme=appTheme==='dark'?'light':'dark';
-    localStorage.setItem('cb_theme',appTheme);
-    applyTheme();
-    const btn=document.getElementById('theme-toggle-btn');
-    if(btn)btn.textContent=appTheme==='dark'?'☀':'🌙';
+    toggleTheme();
     return;
   }
   if(e.target.id==='help-btn'||e.target.closest('#help-btn')){
