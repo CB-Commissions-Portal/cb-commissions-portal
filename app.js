@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.437';
+const BUILD_VERSION='3.10.438';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2098,6 +2098,10 @@ function render(){
   const _presCalTop=_presCalScroll?_presCalScroll.scrollTop:0,_presCalLeft=_presCalScroll?_presCalScroll.scrollLeft:0;
   const _luScroll=document.getElementById('lu-scroll'),_luScrollTop=_luScroll?_luScroll.scrollTop:0;
   const _luSide=document.getElementById('lu-side-scroll'),_luSideTop=_luSide?_luSide.scrollTop:0;
+  // Search boxes get rebuilt on every render (debounced search, or a live update from someone
+  // else) — remember if the user was typing in one so the cursor goes straight back.
+  const _ae=document.activeElement;
+  const _keepFocus=(_ae&&['search-inp','broadcast-search'].includes(_ae.id))?{id:_ae.id,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   const root=document.getElementById('root');
   const cfg=getCfg();
   if(!cfg){root.innerHTML=renderSetup();bindSetup();return;}
@@ -2127,6 +2131,7 @@ function render(){
   if(_presCalScroll2){if(_presCalLeft)_presCalScroll2.scrollLeft=_presCalLeft;} // vertical position: presCalAfterRender()
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
+  if(_keepFocus){const el=document.getElementById(_keepFocus.id);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepFocus.s,_keepFocus.e);}catch(_){}}}
   if(pendingFocusId!==null){
     const newRow=document.querySelector(`tr[data-id="${pendingFocusId}"]`);
     if(newRow){
