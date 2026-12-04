@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.438';
+const BUILD_VERSION='3.10.439';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1028,7 +1028,11 @@ function subscribeCommTranscripts(){
         if(!editingThisComm)commTranscripts[commId]={...d.data()};
       });
       if(!resolved){resolved=true;resolve();}
-      else if(tab==='transcripts'&&!transcriptSelectedComm)render();
+      else if(tab==='transcripts'&&!transcriptSelectedComm){
+        // Typing in a Live Show Transcript block — redraw once they click out, not mid-sentence
+        if(document.activeElement?.classList?.contains('tr-live-area'))trStructDirty=true;
+        else render();
+      }
     },e=>{console.error('CommTranscripts error:',e);if(!resolved){resolved=true;resolve();}});
   });
 }
@@ -1146,7 +1150,13 @@ async function saveLiveBlocks(ep,map,replace){
     return true;
   }catch(e){setSyncDot('offline');showToast('Save failed: '+e.message,true);return false;}
 }
-function trAutoResize(ta){ta.style.height='0px';ta.style.height=Math.max(60,ta.scrollHeight)+'px';}
+// The box is briefly collapsed to measure it — that can shove the page up/down (Safari), so put the scroll back.
+function trAutoResize(ta){
+  const sc=document.getElementById('tr-live-blocks'),st=sc?sc.scrollTop:0,wy=window.scrollY;
+  ta.style.height='0px';ta.style.height=Math.max(60,ta.scrollHeight)+'px';
+  if(sc&&sc.scrollTop<st)sc.scrollTop=st;
+  if(window.scrollY<wy)window.scrollTo(window.scrollX,wy);
+}
 // Applies a change that arrived from another user to the open Live Show Transcript screen.
 // Text in blocks you aren't touching is patched in place (no re-render, cursor untouched); a change to
 // labels/story links/status re-renders straight away, or right after you click out of the block you're in.
@@ -1787,12 +1797,14 @@ function subscribeData(){
     const drafts=comms.filter(c=>draftCommIds.has(c.id));
     if(editId){comms=[...incoming.map(c=>c.id===editId?(comms.find(x=>x.id===editId)||c):c),...drafts];updateTicker();}
     else if(editingLineup||rosWysEditorActive()){comms=[...incoming,...drafts];updateTicker();}
+    else if(active?.classList?.contains('tr-live-area')){comms=[...incoming,...drafts];updateTicker();trStructDirty=true;}
     else{comms=[...incoming,...drafts];render();}
   },()=>setSyncDot('offline'));
   unsubSettings=onSnapshot(doc(db,'settings','main'),snap=>{
     if(snap.exists())settings={...settings,...snap.data()};
     const active=document.activeElement;
     const editingLineup=active?.classList.contains('lu-director')||active?.classList.contains('lu-pres1')||active?.classList.contains('lu-pres2')||active?.classList.contains('lu-live-note')||active?.classList.contains('lu-live-dur')||active?.classList.contains('pp-cell')||active?.classList.contains('pp-del-date');
+    if(active?.classList?.contains('tr-live-area')){trStructDirty=true;return;}
     if(!active?.closest('tr[data-id]')&&!editingLineup&&!rosWysEditorActive())render();
   });
 }
@@ -2102,6 +2114,8 @@ function render(){
   // else) — remember if the user was typing in one so the cursor goes straight back.
   const _ae=document.activeElement;
   const _keepFocus=(_ae&&['search-inp','broadcast-search'].includes(_ae.id))?{id:_ae.id,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
+  // Same for a Live Show Transcript block (no id — matched by its data-key)
+  const _keepTr=(_ae&&_ae.classList?.contains('tr-live-area'))?{key:_ae.dataset.key,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   const root=document.getElementById('root');
   const cfg=getCfg();
   if(!cfg){root.innerHTML=renderSetup();bindSetup();return;}
@@ -2131,6 +2145,7 @@ function render(){
   if(_presCalScroll2){if(_presCalLeft)_presCalScroll2.scrollLeft=_presCalLeft;} // vertical position: presCalAfterRender()
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
+  if(_keepTr){const el=[...document.querySelectorAll('.tr-live-area')].find(x=>x.dataset.key===_keepTr.key);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepTr.s,_keepTr.e);}catch(_){}}}
   if(_keepFocus){const el=document.getElementById(_keepFocus.id);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepFocus.s,_keepFocus.e);}catch(_){}}}
   if(pendingFocusId!==null){
     const newRow=document.querySelector(`tr[data-id="${pendingFocusId}"]`);
