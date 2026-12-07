@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.442';
+const BUILD_VERSION='3.10.443';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -448,6 +448,7 @@ let commTranscripts={}; // {commNum: {transcript,status,updatedByName,updatedAtS
 let liveTranscripts={}; // {epNum: {blocks:[],updatedByName,updatedAtStr}}
 let transcriptView='comm'; // 'comm' | 'live'
 let transcriptSelectedComm=null; // commNum open in commission transcript editor
+let transcriptPart=0; // v3.10.443: 0 = whole story; 1/2 = PART 1 / PART 2 of a split story
 let transcriptVersion='original'; // 'original' | 'repeat' — which version of the open commission's transcript is shown
 let transcriptUnlocked=null; // commNum whose locked (Ready) original has been unlocked for editing this session
 let transcriptLiveEp=null; // episode number selected in live show transcript
@@ -1079,20 +1080,21 @@ async function saveCommTranscript(commNum,data){
 function trRepeatKey(commNum){return String(commNum)+'__repeat';}
 function trHasRepeat(c){return commRepeatEps(c).some(e=>String(e)!==String(c?.broadcastEpisode||''));}
 // The transcript to use for commission c in episode ep: the REPEAT TRANSCRIPT on its repeat airing, else the original.
-function trForEp(c,ep){
+function trForEp(c,ep,part=0){
   if(!c)return null;
-  if(ep&&isRepeatAiring(c,ep))return commTranscripts[trRepeatKey(c.commNum)]||null;
-  return commTranscripts[String(c.commNum)]||null;
+  const pt=part&&commParts(c)?part:0;
+  if(ep&&isRepeatAiring(c,ep))return commTranscripts[trPartKey(trRepeatKey(c.commNum),pt)]||null;
+  return commTranscripts[trPartKey(c.commNum,pt)]||null;
 }
 // The original is locked once Ready, for commissions that have a repeat airing. Super Admin / Admin can unlock it.
 function trOrigLocked(c){
   if(!c||!trHasRepeat(c))return false;
-  return commTranscripts[String(c.commNum)]?.status==='ready'&&String(transcriptUnlocked)!==String(c.commNum);
+  return commTranscripts[trPartKey(c.commNum,commParts(c)?transcriptPart:0)]?.status==='ready'&&String(transcriptUnlocked)!==String(c.commNum);
 }
 // The record key currently open in the commission transcript editor.
 function trActiveKey(){
   if(transcriptSelectedComm===null)return null;
-  return transcriptVersion==='repeat'?trRepeatKey(transcriptSelectedComm):String(transcriptSelectedComm);
+  return trPartKey(transcriptVersion==='repeat'?trRepeatKey(transcriptSelectedComm):String(transcriptSelectedComm),transcriptPart);
 }
 // ── Live Show Transcript data model (v3.10.335) ──────────────────────────────────────────────
 // live_transcripts/{ep}.blockData = { [blockKey]: {content, commNum, checkStatus, itemLabel, itemType} }
@@ -1135,6 +1137,7 @@ function resolveLiveBlocks(ep){
       itemKey:key,itemLabel:item.label,itemType:item.type||'live',
       content:content!==undefined?content:scriptToTranscriptText(item.script||''),
       commNum:item.type==='insert'?(insComms[i]||pick('commNum')||null):null,
+      part:item.type==='insert'&&item.commNum?(Number(item.part)||0):0,
       checkStatus:pick('checkStatus')||''
     };
   });
@@ -1177,7 +1180,7 @@ function trApplyRemote(){
     const b=blocks.find(x=>x.itemKey===key);
     if(b&&ta.value!==b.content){ta.value=b.content;trAutoResize(ta);}
   });
-  const sig=JSON.stringify(blocks.map(b=>[b.itemKey,b.itemLabel,b.itemType,b.commNum,b.checkStatus]));
+  const sig=JSON.stringify(blocks.map(b=>[b.itemKey,b.itemLabel,b.itemType,b.commNum,b.part,b.checkStatus]));
   if(sig===trSig)return;
   if(active?.classList?.contains('tr-live-area'))trStructDirty=true;
   else render();
@@ -1427,8 +1430,9 @@ function previousSlugFor(c){
     if(pos<0)continue;
     const ins=(rosData[ep]?.items||[]).filter(it=>it?.type==='insert');
     const it=ins[pos];if(!it)continue;
+    if(it.v2)continue; // new-style rows take their slug FROM the story — reading them back would loop
     for(const s of (it.slugs||(it.slug?[it.slug]:[]))){
-      const m=/^INS_(\d+)_(.+)$/i.exec(String(s||'').trim());
+      const m=/^INS_(\d+)_(.+?)(?:_PT\d+)?$/i.exec(String(s||'').trim());
       // Only trust it if the word really belongs to this story — an old script that no longer
       // matches its Line-Up (e.g. a late swap) must not hand one story's slug to another.
       if(m&&Number(m[1])===pos+1&&slugFitsStory(m[2],c))return cleanSlug(m[2]);
@@ -1448,6 +1452,14 @@ function slugFitsStory(x,c){
 function suggestSlug(c){if(!c)return'';return previousSlugFor(c)||slugFromWords(c.shortName)||slugFromWords(c.storyName);}
 // The slug the script uses: the confirmed one if set, otherwise the suggestion.
 function commSlug(c){return c?(cleanSlug(c.scriptSlug)||suggestSlug(c)):'';}
+// ── Stories broadcast in parts (v3.10.443) ──────────────────────────────────────────────────
+// One commission (one number, one payment, one delivered duration, one Music Cue Sheet) can go out
+// as PART 1 and PART 2 in the same episode. c.parts = ['0:12:00','0:10:30'] — one length per part,
+// set in Line-Ups. Each part is its own insert in the script build and has its own transcript.
+function commParts(c){const p=c?.parts;return Array.isArray(p)&&p.length>=2?p:null;}
+// The inserts an episode needs, in Line-Up order: one per story, or one per part for split stories.
+function getLineupInsertSlots(ep){return getLineupOrderedComms(ep).flatMap(c=>{const p=commParts(c);return p?p.map((_,k)=>({c,part:k+1})):[{c,part:0}];});}
+function trPartKey(base,part){return part?String(base)+'__p'+part:String(base);}
 function sortByLineup(arr,ep){
   // Sorts any array of commission-like objects (must have .commNum) into Line-Up order.
   // Anything not in the Line-Up (e.g. no episode assigned yet) sorts to the end.
@@ -7771,6 +7783,17 @@ function rosRowCommNum(items,i){
 function rosApplyAuto(items,ep){
   if(!Array.isArray(items))return items;
   const nextIns=rosNextInsertComms(items);
+  // split stories: an insert row of a split story with no part yet gets the first part no other row has.
+  // A part chosen by hand is kept, even if it repeats — rosRowProblem flags that.
+  items.forEach((it,i)=>{
+    if(!it||!it.v2||it.key!=='insert')return;
+    const pc=commParts(rosFindComm(it.commNum));
+    if(!pc){if(it.part)delete it.part;return;}
+    if(Number(it.part)>=1&&Number(it.part)<=pc.length)return;
+    const taken=new Set(items.filter((x,k)=>k!==i&&x&&x.key==='insert'&&String(x.commNum)===String(it.commNum)).map(x=>Number(x.part)));
+    it.part=pc.map((_,k)=>k+1).find(p=>!taken.has(p))||1;
+  });
+  const nextPart=new Array(items.length).fill(0);{let np=0;for(let i=items.length-1;i>=0;i--){if(items[i]?.type==='insert')np=Number(items[i].part)||0;nextPart[i]=np;}}
   let ins=0,brk=0,cs=0;
   const setSlug=(it,val)=>{
     const rest=(it.slugs||(it.slug?[it.slug]:[])).slice(it.autoSlugSet?1:0);
@@ -7788,11 +7811,12 @@ function rosApplyAuto(items,ep){
     const sl=c?commSlug(c):'';
     const withStory=(base)=>sl?base+'_'+sl:base;
     switch(it.key){
-      case 'insert':
-        setSlug(it,withStory('INS_'+ins));
-        it.content=c?(c.storyName||''):'';
-        if(c){const d=rosDurToSecs(durForCommGlobal(c));if(d)it.duration=rosSecsToStr(d);}
-        break;
+      case 'insert':{
+        const pc=commParts(c),pt=pc?(Number(it.part)||0):0;
+        setSlug(it,withStory('INS_'+ins)+(pt&&sl?'_PT'+pt:''));
+        it.content=c?(c.storyName||'')+(pt?' — PART '+pt:''):'';
+        if(c){const d=pt?rosDurToSecs(pc[pt-1]):rosDurToSecs(durForCommGlobal(c));if(d)it.duration=rosSecsToStr(d);}
+        break;}
       case 'coldclip':
         it.label='COLD START CLIP '+cs;
         setSlug(it,withStory('CS_'+cs));
@@ -7828,7 +7852,7 @@ function rosApplyAuto(items,ep){
           if(fb)fb.slug='FRAME_'+sl;
           else it.prodBlocks.unshift({id:'vt-frame',kind:'vt',auto:'frame',slug:'FRAME_'+sl,source:'BLUE'});
         } else if(fb)fb.slug=''; // kept (with its chosen source) until an insert is below again
-        it.content=c?(c.storyName||''):'';
+        it.content=c?(c.storyName||'')+(commParts(c)&&nextPart[i]?' — PART '+nextPart[i]:''):'';
         break;}
       default:
         if(ROS_STORY_FLAG_KEYS.has(it.key))it.content=c?(c.storyName||''):'';
@@ -7896,7 +7920,7 @@ function rosMatchStory(text,ep){
   return hit?String(hit.commNum):null;
 }
 function rosStoryFromSlugs(it,ep){
-  for(const sl of (it.slugs||(it.slug?[it.slug]:[]))){const m=ROS_AUTO_SLUG_RE.exec(String(sl||'').trim());if(m){const x=m[2]||m[3]||'';const cn=rosMatchStory(x,ep);if(cn)return cn;}}
+  for(const sl of (it.slugs||(it.slug?[it.slug]:[]))){const m=ROS_AUTO_SLUG_RE.exec(String(sl||'').trim());if(m){const x=(m[2]||m[3]||'').replace(/_PT\d+$/i,'');const cn=rosMatchStory(x,ep);if(cn)return cn;}}
   return null;
 }
 function rosNeedsLinkUp(items){return (items||[]).some(it=>it&&!it.v2&&it.type!=='fixed');}
@@ -7971,13 +7995,15 @@ function rosVtText(b){return (b.source?b.source+' - ':'')+(b.slug||'');}
 // that's the Line-Up story after the inserts already placed).
 function rosDefaultStoryFor(key,items,ep){
   const order=getLineupOrderedComms(ep);
+  const slots=getLineupInsertSlots(ep);
   if(key==='insert'){
-    const used=new Set(items.filter(it=>it.type==='insert'&&it.commNum).map(it=>String(it.commNum)));
-    return order.find(c=>!used.has(String(c.commNum)))?.commNum||null;
+    // next Line-Up insert not yet in the script (a split story counts once per part)
+    const cnt={};items.forEach(it=>{if(it.type==='insert'&&it.commNum)cnt[String(it.commNum)]=(cnt[String(it.commNum)]||0)+1;});
+    return slots.find(sl=>(cnt[String(sl.c.commNum)]||0)<(sl.part||1))?.c.commNum||null;
   }
   if(key==='upvis'||key==='upups'){
     const insAbove=items.filter(it=>it.type==='insert').length;
-    return order[insAbove]?.commNum||null;
+    return slots[insAbove]?.c.commNum||null;
   }
   return null;
 }
@@ -7992,6 +8018,7 @@ function rosRowProblem(items,i,ep){
   if(!cn&&!it.noStory)return'Choose a story';
   if(cn&&!rosFindComm(cn))return'This story no longer exists';
   if(cn&&!inLineup)return'This story is no longer in this episode\'s Line-Up';
+  if(it.key==='insert'&&it.part&&items.some((x,k)=>k!==i&&x&&x.key==='insert'&&String(x.commNum)===String(cn)&&Number(x.part)===Number(it.part)))return`PART ${it.part} is in the script twice`;
   return'';
 }
 
@@ -8090,7 +8117,11 @@ function renderRunOfShow(){
       } else {
         const opts=getLineupOrderedComms(epNum);
         const usedByIns=new Set(items.filter((it,k)=>k!==i&&it.type==='insert'&&it.commNum).map(it=>String(it.commNum)));
-        const optHtml=opts.map(c=>`<option value="${esc(String(c.commNum))}" ${String(c.commNum)===String(cnNow||'')?'selected':''}>${esc(commSlug(c))} — ${esc(c.storyName||'')}${item.key==='insert'&&usedByIns.has(String(c.commNum))?' (already an insert)':''}</option>`).join('');
+        const usedSlot=new Set(items.filter((it,k)=>k!==i&&it.type==='insert'&&it.commNum).map(it=>String(it.commNum)+'#'+(Number(it.part)||0)));
+        const optHtml=item.key==='insert'
+          ?getLineupInsertSlots(epNum).map(({c,part})=>{const v=String(c.commNum)+(part?'#'+part:'');const sel=String(c.commNum)===String(cnNow||'')&&(Number(item.part)||0)===part;
+              return`<option value="${esc(v)}" ${sel?'selected':''}>${esc(commSlug(c))}${part?'_PT'+part:''} — ${esc(c.storyName||'')}${part?' · PART '+part:''}${usedSlot.has(String(c.commNum)+'#'+part)?' (already an insert)':''}</option>`;}).join('')
+          :opts.map(c=>`<option value="${esc(String(c.commNum))}" ${String(c.commNum)===String(cnNow||'')?'selected':''}>${esc(commSlug(c))} — ${esc(c.storyName||'')}${commParts(c)?' · 2 PARTS':''}</option>`).join('');
         const orphan=cnNow&&!opts.some(c=>String(c.commNum)===String(cnNow))?`<option value="${esc(String(cnNow))}" selected>${esc(cNow?.storyName||String(cnNow))} (not in Line-Up)</option>`:'';
         const flagKey=ROS_STORY_FLAG_KEYS.has(item.key);
         v2Content=canEdit&&!isLocked
@@ -10661,7 +10692,9 @@ function renderLineups(epNums){
         const cAll=getCommGlobal(item.commNum);
         const slug=commSlug(cAll);
         const confirmed=!!cleanSlug(cAll?.scriptSlug);
-        const insNo=insRows.findIndex(i=>String(i.commNum)===String(item.commNum))+1;
+        const _slots=insRows.flatMap(r=>{const pc=commParts(getCommGlobal(r.commNum));return pc?pc.map((_,k)=>({cn:String(r.commNum),part:k+1})):[{cn:String(r.commNum),part:0}];});
+        const insNo=_slots.findIndex(x=>x.cn===String(item.commNum))+1;
+        const _pc=commParts(cAll);
         const dupSlug=slug&&slugCount[slug]>1;
         const slugTip=confirmed?'Script slug — used for INS_, CS_, UNV_, UNU_ and FRAME_ in the Studio Script Build':'Suggested slug — change it, or click ✓ to confirm it';
         const slugHtml=`<span style="display:flex;align-items:center;gap:6px;flex-shrink:0">
@@ -10669,7 +10702,8 @@ function renderLineups(epNums){
             ?`<input class="lu-slug" data-ep="${ep}" data-commnum="${esc(String(item.commNum))}" value="${esc(slug)}" title="${esc(slugTip)}" placeholder="SLUG" maxlength="24" style="width:130px;font-family:monospace;font-size:14px;font-weight:800;text-transform:uppercase;padding:5px 8px;border-radius:5px;background:#fff;color:${confirmed?'#b45309':'#9ca3af'};font-style:${confirmed?'normal':'italic'};border:${dupSlug?'2px solid #dc2626':confirmed?'1px solid #fcd34d':'1px dashed #d1d5db'}">
               ${!confirmed&&slug?`<button class="lu-slug-ok" data-commnum="${esc(String(item.commNum))}" title="Confirm this slug" style="background:#f0fdf4;border:1px solid #86efac;color:#16a34a;border-radius:4px;font-size:13px;font-weight:800;padding:3px 7px;cursor:pointer">✓</button>`:''}`
             :`<span title="${esc(slugTip)}" style="font-family:monospace;font-size:14px;font-weight:800;color:${confirmed?'#b45309':'#9ca3af'};font-style:${confirmed?'normal':'italic'}">${esc(slug||'—')}</span>`}
-          <span title="How this story's insert slug will read in the Studio Script Build" style="font-family:monospace;font-size:12px;color:#6b7280;min-width:92px">${slug&&insNo?esc(`INS_${insNo}_${slug}`):''}</span>
+          <span title="How this story's insert slug will read in the Studio Script Build" style="font-family:monospace;font-size:12px;color:#6b7280;min-width:92px">${slug&&insNo?(_pc?_pc.map((_,k)=>esc(`INS_${insNo+k}_${slug}_PT${k+1}`)).join('<br>'):esc(`INS_${insNo}_${slug}`)):''}</span>
+          ${rowEdit&&cAll&&!_pc?`<button class="lu-split" data-commnum="${esc(String(item.commNum))}" title="This story goes out in two parts (PART 1 and PART 2) in this episode" style="font-size:11px;font-weight:800;padding:3px 7px;border-radius:4px;border:1px solid #c4b5fd;background:#faf5ff;color:#7c3aed;cursor:pointer;white-space:nowrap">✂ 2 PARTS</button>`:''}
           ${dupSlug?`<span style="font-size:11px;font-weight:800;color:#dc2626">⚠ SAME SLUG TWICE</span>`:''}
           ${!confirmed&&slug?`<span style="font-size:10px;font-weight:800;color:#9ca3af;letter-spacing:.5px">SUGGESTED</span>`:''}
         </span>`;
@@ -10692,6 +10726,15 @@ function renderLineups(epNums){
           ${slugHtml}
           ${rowEdit?`<button class="lu-remove-item" data-ep="${ep}" data-idx="${idx}" data-commnum="${item.commNum||''}" style="background:none;border:none;color:#9ca3af;cursor:pointer;font-size:16px;line-height:1">✕</button>`:''}
           ${elsewhereHtml}
+          ${_pc?(()=>{const tot=_pc.reduce((a,d)=>a+rosDurToSecs(d),0);const del=rosDurToSecs(durForCommGlobal(cAll));const off=_pc.every(d=>rosDurToSecs(d))&&del&&Math.abs(tot-del)>5;
+            return`<div style="flex-basis:100%;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:4px;padding:7px 10px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:5px">
+            <span style="font-size:12px;font-weight:800;color:#7c3aed;letter-spacing:.3px">✂ BROADCAST IN ${_pc.length} PARTS</span>
+            ${_pc.map((d,k)=>`<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#5b21b6">PART ${k+1}
+              ${rowEdit?`<input class="lu-part-dur" data-commnum="${esc(String(item.commNum))}" data-part="${k+1}" value="${esc(d?decToMmSs(rosDurToSecs(d)/60):'')}" placeholder="mm:ss" style="width:70px;font-family:monospace;font-size:14px;padding:4px 6px;border-radius:4px;border:${rosDurToSecs(d)?'1px solid #c4b5fd':'2px solid #dc2626'};background:#fff;color:#111827">`
+                :`<span style="font-family:monospace">${d?esc(decToMmSs(rosDurToSecs(d)/60)):'—'}</span>`}</label>`).join('')}
+            ${_pc.some(d=>!rosDurToSecs(d))?`<span style="font-size:12px;font-weight:700;color:#dc2626">Type each part's length</span>`:off?`<span style="font-size:12px;font-weight:700;color:#b45309">⚠ Parts add up to ${decToMmSs(tot/60)} — delivered is ${decToMmSs(del/60)}</span>`:`<span style="font-size:12px;color:#6b7280">Total ${decToMmSs(tot/60)}</span>`}
+            ${rowEdit?`<button class="lu-unsplit" data-commnum="${esc(String(item.commNum))}" style="margin-left:auto;font-size:11px;font-weight:700;padding:3px 8px;border-radius:4px;border:1px solid #d1d5db;background:#fff;color:#6b7280;cursor:pointer">Back to one insert</button>`:''}
+          </div>`;})():''}
         </div>`;
       }
     });
@@ -11288,10 +11331,23 @@ function renderTranscripts(epNums){
       const comm=comms.find(c=>String(c.commNum)===String(transcriptSelectedComm));
       const hasRepeat=trHasRepeat(comm);
       if(!hasRepeat)transcriptVersion='original';
+      const _parts=commParts(comm);
+      const fullTd=commTranscripts[String(transcriptSelectedComm)]||null;
+      if(!_parts)transcriptPart=0;
+      else if(transcriptPart>_parts.length||(transcriptPart===0&&!fullTd?.transcript))transcriptPart=1;
       const isRep=transcriptVersion==='repeat';
       const repEp=hasRepeat?commRepeatEps(comm).find(e=>String(e)!==String(comm.broadcastEpisode||'')):'';
-      const origTd=commTranscripts[String(transcriptSelectedComm)]||{};
-      const repTd=commTranscripts[trRepeatKey(transcriptSelectedComm)]||null;
+      const origTd=commTranscripts[trPartKey(transcriptSelectedComm,transcriptPart)]||{};
+      const repTd=commTranscripts[trPartKey(trRepeatKey(transcriptSelectedComm),transcriptPart)]||null;
+      const partBar=_parts?`<div style="display:flex;align-items:center;gap:8px;padding:10px 20px;border-bottom:1px solid #d1dae8;background:#faf5ff;flex-shrink:0;flex-wrap:wrap">
+          <span style="font-size:12px;font-weight:800;color:#7c3aed;letter-spacing:.3px;margin-right:4px">BROADCAST IN ${_parts.length} PARTS</span>
+          ${_parts.map((d,k)=>{const on=transcriptPart===k+1;const st=commTranscripts[trPartKey(transcriptSelectedComm,k+1)]?.status;return`<button class="btn tr-part-btn" data-tr-part="${k+1}" style="font-size:13px;padding:6px 14px;font-weight:800;display:flex;align-items:center;gap:8px;${on?'background:#7c3aed;border-color:#7c3aed;color:#fff':'color:#7c3aed;border-color:#c4b5fd'}">PART ${k+1}${d?` · ${esc(d)}`:''} ${statusBadge(st)}</button>`;}).join('')}
+          ${fullTd?.transcript?`<button class="btn tr-part-btn" data-tr-part="0" title="The transcript typed for the whole story, before it was split" style="font-size:13px;padding:6px 12px;font-weight:700;${transcriptPart===0?'background:#475569;border-color:#475569;color:#fff':'color:#475569'}">FULL STORY (before split)</button>`:''}
+        </div>`:'';
+      const copyFullBtn=_parts&&transcriptPart>0&&!isRep&&!origTd.transcript&&fullTd?.transcript?`<div style="display:flex;align-items:center;gap:10px;padding:9px 14px;margin-bottom:10px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:6px;font-size:14px;color:#5b21b6;flex-shrink:0">
+          <span>PART ${transcriptPart} is empty. Start from a copy of the full-story transcript and cut it down?</span>
+          <button class="btn" id="tr-copy-full-btn" style="font-size:13px;padding:4px 10px;margin-left:auto;white-space:nowrap;color:#7c3aed;border-color:#c4b5fd">↓ Copy in full transcript</button>
+        </div>`:'';
       const td=isRep?(repTd||{}):origTd;
       const status=td.status||'';
       const locked=!isRep&&trOrigLocked(comm);
@@ -11313,7 +11369,7 @@ function renderTranscripts(epNums){
             ${origTd.status!=='ready'?`<div style="max-width:520px;color:#b45309;font-size:14px">⚠ The original transcript is not marked Ready yet — you may want to finish it first.</div>`:''}
             <button class="btn primary" id="tr-create-repeat-btn" style="font-size:15px;padding:8px 18px;font-weight:700">↺ Create REPEAT TRANSCRIPT</button>
           </div>`
-        :`${lockBar}${repInfo}<textarea id="tr-comm-text" ${locked?'readonly':''} placeholder="Start typing the commission transcript here…" style="flex:1;width:100%;background:${locked?'#f1f5f9':'#f9fafb'};border:1px solid #d1dae8;border-radius:8px;color:#111827;font-size:16px;padding:16px;resize:none;outline:none;font-family:inherit;line-height:1.7;box-sizing:border-box">${esc(td.transcript||'')}</textarea>
+        :`${lockBar}${repInfo}${copyFullBtn}<textarea id="tr-comm-text" ${locked?'readonly':''} placeholder="Start typing the commission transcript here…" style="flex:1;width:100%;background:${locked?'#f1f5f9':'#f9fafb'};border:1px solid #d1dae8;border-radius:8px;color:#111827;font-size:16px;padding:16px;resize:none;outline:none;font-family:inherit;line-height:1.7;box-sizing:border-box">${esc(td.transcript||'')}</textarea>
           ${td.updatedByName?`<div style="margin-top:8px;font-size:13px;color:#9ca3af">Last saved by <strong style="color:#6b7280">${esc(td.updatedByName)}</strong>${td.updatedAtStr?` · ${esc(td.updatedAtStr)}`:''}</div>`:''}`;
       const showControls=!(isRep&&!repTd);
       rightPanel=`<div style="display:flex;flex-direction:column;height:100%">
@@ -11323,6 +11379,7 @@ function renderTranscripts(epNums){
             <span style="font-size:18px;font-weight:800;color:#111827">${esc(String(comm?.commNum||transcriptSelectedComm))}</span>
             ${comm?.storyName?`<span style="font-size:15px;color:#6b7280;margin-left:10px">· ${esc(comm.storyName)}</span>`:''}
             ${comm?.broadcastEpisode?`<span style="font-size:12px;background:#dcfce7;color:#16a34a;padding:2px 6px;border-radius:3px;font-weight:700;margin-left:8px">EP${comm.broadcastEpisode}</span>`:''}
+            ${_parts&&transcriptPart?`<span style="font-size:12px;background:#ede9fe;color:#7c3aed;padding:2px 6px;border-radius:3px;font-weight:800;margin-left:6px">PART ${transcriptPart}</span>`:''}
           </div>
           ${showControls?`<select id="tr-status-sel" ${locked?'disabled':''} style="background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#111827;font-size:14px;padding:6px 10px;font-family:inherit;cursor:${locked?'not-allowed':'pointer'}">
             <option value="" ${!status?'selected':''}>No Transcript</option>
@@ -11333,7 +11390,7 @@ function renderTranscripts(epNums){
           <button class="btn" id="tr-comm-export-btn" style="font-size:14px;padding:6px 12px;font-weight:700;white-space:nowrap" title="Download just this story's ${isRep?'REPEAT TRANSCRIPT':'transcript'} as a TXT file (UTF-8)">⬇ EXPORT THIS COMMISSION ONLY</button>
           ${locked?'':`<button class="btn primary" id="tr-comm-save-btn" style="font-size:14px;padding:6px 16px;font-weight:700">💾 Save</button>`}`:''}
         </div>
-        ${verBar}
+        ${partBar}${verBar}
         <div style="flex:1;padding:20px;display:flex;flex-direction:column;min-height:0;overflow:hidden">
           ${editor}
         </div>
@@ -11361,8 +11418,9 @@ function renderTranscripts(epNums){
                 <span style="font-size:15px;font-weight:800;color:#111827">${esc(String(c.commNum))}</span>
                 ${c.broadcastEpisode?`<span style="font-size:11px;background:#dcfce7;color:#16a34a;padding:1px 5px;border-radius:3px;font-weight:700">EP${c.broadcastEpisode}</span>`:''}
                 ${repeatEpChips(c)}
-                <span style="margin-left:auto">${statusBadge(td.status)}</span>
+                <span style="margin-left:auto">${commParts(c)?'':statusBadge(td.status)}</span>
               </div>
+              ${commParts(c)?commParts(c).map((_,k)=>`<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px"><span style="font-size:11px;font-weight:800;color:#7c3aed;letter-spacing:.3px">PART ${k+1}</span><span style="margin-left:auto">${statusBadge(commTranscripts[trPartKey(c.commNum,k+1)]?.status)}</span></div>`).join(''):''}
               <div style="font-size:13px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.storyName||'Untitled')}</div>
               ${trHasRepeat(c)?`<div style="display:flex;align-items:center;gap:6px;margin-top:4px"><span style="font-size:11px;font-weight:800;color:#475569;letter-spacing:.3px">↺ REPEAT TRANSCRIPT</span><span style="margin-left:auto">${statusBadge(commTranscripts[trRepeatKey(c.commNum)]?.status)}</span></div>`:''}
             </div>`;
@@ -11382,7 +11440,7 @@ function renderTranscripts(epNums){
   function blockBg(type,status){if(status==='approved')return'#67BCF7';if(status==='inprogress')return'#FD8086';return{fixed:'#f8fafc',break:'#f8fafc',live:'#eff6ff',insert:'#f0fdf4',coldstart:'#faf5ff',upnext:'#f0fdf4'}[type]||'#f9fafb';}
   function blockAccent(type,status){if(status==='approved')return'#34A6F4';if(status==='inprogress')return'#FB2C36';return{fixed:'#484f58',break:'#484f58',live:'#1f6feb',insert:'#3fb950',coldstart:'#8957e5',upnext:'#2ea043'}[type]||'#484f58';}
   const _resolved=ep?resolveLiveBlocks(ep):[];
-  trSig=JSON.stringify(_resolved.map(b=>[b.itemKey,b.itemLabel,b.itemType,b.commNum,b.checkStatus]));
+  trSig=JSON.stringify(_resolved.map(b=>[b.itemKey,b.itemLabel,b.itemType,b.commNum,b.part,b.checkStatus]));
   trStructDirty=false;
   // unsaved keystrokes (still inside the autosave delay) stay on screen across a re-render
   const displayBlocks=_resolved.map(b=>{const pend=trPending[trPKey(ep,b.itemKey)];return pend!==undefined?{...b,content:pend}:b;});
@@ -11408,13 +11466,14 @@ function renderTranscripts(epNums){
       <div style="padding:10px 14px;flex:1;overflow-y:auto">
         <div style="font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">EP${ep} Commissions</div>
         ${epComms.length?epComms.map(c=>{
-          const td=trForEp(c,ep)||{};
+          const td=trForEp(c,ep)||{};const _pts=commParts(c);
           return`<div style="padding:6px 0;border-bottom:1px solid #e8edf5">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <span style="font-size:14px;font-weight:700;color:#111827">${esc(String(c.commNum))}</span>
               ${isRepeatAiring(c,ep)?`<span style="font-size:10px;font-weight:800;color:#475569">↺ REPEAT TRANSCRIPT</span>`:''}
-              ${statusBadge(td.status)}
+              ${_pts?'':statusBadge(td.status)}
             </div>
+            ${_pts?_pts.map((_,k)=>`<div style="display:flex;align-items:center;gap:6px;margin-top:3px"><span style="font-size:11px;font-weight:800;color:#7c3aed">PART ${k+1}</span><span style="margin-left:auto">${statusBadge(trForEp(c,ep,k+1)?.status)}</span></div>`).join(''):''}
             <div style="font-size:12px;color:#6b7280;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.storyName||'Untitled')}</div>
           </div>`;
         }).join(''):`<div style="font-size:13px;color:#9ca3af;font-style:italic">No commissions assigned to EP${ep}</div>`}
@@ -11429,7 +11488,8 @@ function renderTranscripts(epNums){
         const labelColor=(checkStatus==='approved'||checkStatus==='inprogress')?'#111827':accent;
         const linked=block.commNum?comms.find(c=>String(c.commNum)===String(block.commNum)):null;
         const linkedRep=!!linked&&isRepeatAiring(linked,ep);
-        const linkedTd=linked?trForEp(linked,ep):null;
+        const linkedPart=linked&&commParts(linked)?(block.part||0):0;
+        const linkedTd=linked?trForEp(linked,ep,linkedPart):null;
         const canCheck=['admin','deputyadmin'].includes(getEffectiveRole());
         const checkBtns=canCheck?`<div style="display:flex;gap:4px;flex-shrink:0">
           <button class="btn tr-status-btn${checkStatus==='inprogress'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="inprogress" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='inprogress'?'background:#FB2C36;border-color:#FB2C36;color:#fff':'color:#FB2C36;border-color:#fecaca'}">◐ IN PROGRESS</button>
@@ -11442,10 +11502,10 @@ function renderTranscripts(epNums){
             ${checkBtns}
           </div>
           ${linked?`<div style="padding:6px 14px;background:${accent}08;border-bottom:1px solid ${accent}25;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span style="font-size:13px;color:#6b7280">Comm <strong style="color:#111827">${esc(String(linked.commNum))}</strong> · ${esc(linked.storyName||'')}</span>
+            <span style="font-size:13px;color:#6b7280">Comm <strong style="color:#111827">${esc(String(linked.commNum))}</strong> · ${esc(linked.storyName||'')}${linkedPart?` · <strong style="color:#7c3aed">PART ${linkedPart}</strong>`:''}</span>
             ${linkedRep?`<span style="font-size:11px;font-weight:800;color:#475569">↺ REPEAT TRANSCRIPT</span>`:''}
             ${statusBadge(linkedTd?.status)}
-            ${linkedTd?.status==='ready'&&linkedTd?.transcript?`<button class="btn tr-copy-in" data-key="${esc(block.itemKey)}" data-commnum="${esc(String(linked.commNum))}" style="font-size:12px;padding:3px 9px;margin-left:auto;background:#dcfce7;color:#16a34a;border-color:#86efac">↓ Copy In ${linkedRep?'Repeat ':''}Transcript</button>`
+            ${linkedTd?.status==='ready'&&linkedTd?.transcript?`<button class="btn tr-copy-in" data-key="${esc(block.itemKey)}" data-commnum="${esc(String(linked.commNum))}" data-part="${linkedPart}" style="font-size:12px;padding:3px 9px;margin-left:auto;background:#dcfce7;color:#16a34a;border-color:#86efac">↓ Copy In ${linkedRep?'Repeat ':''}Transcript</button>`
               :linkedRep?`<span style="font-size:12px;color:#b45309;margin-left:auto">⚠ ${linkedTd?'REPEAT TRANSCRIPT not marked Ready yet':'No REPEAT TRANSCRIPT yet'} — make it in Commission Transcripts</span>`:''}
           </div>`:(block.itemType==='insert'?`<div style="padding:6px 14px;background:${accent}08;border-bottom:1px solid ${accent}25;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             ${readyEpComms.length?`<select class="tr-insert-pick" data-key="${esc(block.itemKey)}" style="flex:1;min-width:0;background:#f9fafb;border:1px solid #d1dae8;border-radius:4px;color:#111827;font-size:13px;padding:4px 8px;font-family:inherit"><option value="">— select commission transcript —</option>${readyEpComms.map(c=>`<option value="${esc(String(c.commNum))}">${esc(String(c.commNum))} · ${esc(c.storyName||'')}</option>`).join('')}</select><button class="btn tr-add-trans-btn" data-key="${esc(block.itemKey)}" style="font-size:12px;padding:3px 9px;background:#dcfce7;color:#16a34a;border-color:#86efac;white-space:nowrap">ADD TRANSCRIPT</button>`:`<span style="font-size:13px;color:#9ca3af;font-style:italic">No commission transcripts marked Ready for EP${ep}</span>`}
@@ -13093,18 +13153,21 @@ function bindApp(){
         // Opened from a Repeat Content episode filter → open straight on the REPEAT TRANSCRIPT
         const c=comms.find(x=>String(x.commNum)===String(transcriptSelectedComm));
         transcriptVersion=(transcriptEpFilter!=='all'&&isRepeatAiring(c,transcriptEpFilter))?'repeat':'original';
+        transcriptPart=commParts(c)?1:0;
         render();
       });
     });
     document.getElementById('tr-back-btn')?.addEventListener('click',()=>{transcriptSelectedComm=null;transcriptUnlocked=null;render();});
     // Payload for a transcript record (original, or REPEAT TRANSCRIPT when the key ends in __repeat)
-    const trPayload=(key,text,status)=>{
-      const isRep=String(key).endsWith('__repeat');
-      const commNum=isRep?String(key).slice(0,-8):String(key);
-      const base={commNum,transcript:text,status};
+    const trPayload=(key0,text,status)=>{
+      const pm=/__p(\d+)$/.exec(String(key0));const part=pm?Number(pm[1]):0;
+      const key=pm?String(key0).slice(0,-pm[0].length):String(key0);
+      const isRep=key.endsWith('__repeat');
+      const commNum=isRep?key.slice(0,-8):key;
+      const base={commNum,transcript:text,status,...(part?{part}:{})};
       if(!isRep)return base;
       const c=comms.find(x=>String(x.commNum)===commNum);
-      const prev=commTranscripts[key]||{};
+      const prev=commTranscripts[key0]||{};
       return{...base,isRepeat:true,repeatEp:String(commRepeatEps(c).find(e=>String(e)!==String(c?.broadcastEpisode||''))||prev.repeatEp||''),createdFromOriginalAt:prev.createdFromOriginalAt||''};
     };
     // Typing autosaves after 1.5s; if the user switches version first, save what they typed straight away
@@ -13114,6 +13177,18 @@ function bindApp(){
       await trFlushPending();
       transcriptVersion=btn.dataset.trVer;render();
     }));
+    document.querySelectorAll('.tr-part-btn').forEach(btn=>btn.addEventListener('click',async()=>{
+      await trFlushPending();
+      transcriptPart=Number(btn.dataset.trPart)||0;render();
+    }));
+    document.getElementById('tr-copy-full-btn')?.addEventListener('click',async()=>{
+      if(transcriptSelectedComm===null||!transcriptPart)return;
+      const full=commTranscripts[String(transcriptSelectedComm)]?.transcript||'';
+      const key=trActiveKey();
+      const ok=await saveCommTranscript(key,trPayload(key,full,'draft'));
+      if(ok)showToast(`Full transcript copied into PART ${transcriptPart} — now cut it down ✓`);
+      render();
+    });
     // Export just this commission's transcript (whichever version is open) — same TXT format as the Live Show export
     document.getElementById('tr-comm-export-btn')?.addEventListener('click',()=>{
       if(transcriptSelectedComm===null)return;
@@ -13126,7 +13201,7 @@ function bindApp(){
       const ep=isRep?(commRepeatEps(c).find(e=>String(e)!==String(c?.broadcastEpisode||''))||''):(c?.broadcastEpisode||'');
       const epPart=ep?`E${String(ep).padStart(2,'0')}`:'';
       const story=String(c?.storyName||'').replace(/[\\/:*?"<>|]+/g,'-').trim();
-      const name=`Carte Blanche S${currentSeason}${epPart} - ${transcriptSelectedComm}${story?' - '+story:''} - ${isRep?'REPEAT TRANSCRIPT':'Transcript'}.txt`;
+      const name=`Carte Blanche S${currentSeason}${epPart} - ${transcriptSelectedComm}${story?' - '+story:''}${transcriptPart&&commParts(c)?' - Part '+transcriptPart:''} - ${isRep?'REPEAT TRANSCRIPT':'Transcript'}.txt`;
       const blob=new Blob([text],{type:'text/plain;charset=utf-8'});
       const a=document.createElement('a');
       a.href=URL.createObjectURL(blob);a.download=name;a.click();
@@ -13139,13 +13214,13 @@ function bindApp(){
     });
     document.getElementById('tr-create-repeat-btn')?.addEventListener('click',async()=>{
       if(transcriptSelectedComm===null)return;
-      const key=trRepeatKey(transcriptSelectedComm);
+      const key=trActiveKey();
       if(commTranscripts[key]){render();return;}
-      const orig=commTranscripts[String(transcriptSelectedComm)]||{};
+      const orig=commTranscripts[trPartKey(transcriptSelectedComm,transcriptPart)]||{};
       const c=comms.find(x=>String(x.commNum)===String(transcriptSelectedComm));
       const repeatEp=String(commRepeatEps(c).find(e=>String(e)!==String(c?.broadcastEpisode||''))||'');
       const createdFromOriginalAt=new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
-      const ok=await saveCommTranscript(key,{commNum:String(transcriptSelectedComm),transcript:orig.transcript||'',status:'draft',isRepeat:true,repeatEp,createdFromOriginalAt});
+      const ok=await saveCommTranscript(key,{commNum:String(transcriptSelectedComm),transcript:orig.transcript||'',status:'draft',isRepeat:true,repeatEp,createdFromOriginalAt,...(transcriptPart?{part:transcriptPart}:{})});
       if(ok)showToast('REPEAT TRANSCRIPT created from the original ✓');
       render();
     });
@@ -13322,7 +13397,7 @@ function bindApp(){
         const key=btn.dataset.key;
         const commNum=btn.dataset.commnum;
         const ep=transcriptLiveEp;if(!ep)return;
-        const td=trForEp(comms.find(c=>String(c.commNum)===String(commNum)),ep)||{};
+        const td=trForEp(comms.find(c=>String(c.commNum)===String(commNum)),ep,Number(btn.dataset.part)||0)||{};
         if(!resolveLiveBlocks(ep).some(x=>x.itemKey===key)){showToast('Could not find this line — try Refresh, then copy in again',true);return;}
         const pk=trPKey(ep,key);clearTimeout(trTimers[pk]);delete trTimers[pk];delete trPending[pk];
         saveLiveBlocks(ep,{[key]:{content:td.transcript||''}},false);
@@ -14039,6 +14114,24 @@ document.addEventListener('click',function luAllocHandler(e){
 });
 document.addEventListener('keydown',function luSlugKey(e){
   if(e.target.classList?.contains('lu-slug')&&e.key==='Enter'){e.preventDefault();e.target.blur();}
+});
+document.addEventListener('click',function luSplitHandler(e){
+  const sp=e.target.closest('.lu-split'),un=e.target.closest('.lu-unsplit');
+  if(!sp&&!un)return;
+  if(!luCanEdit())return;
+  const c=comms.find(x=>String(x.commNum)===String((sp||un).dataset.commnum));if(!c)return;
+  if(sp){updateComm(c.id,'parts',['','']);render();return;}
+  if(!confirm(`Put "${c.storyName||c.commNum}" back to ONE insert?\n\nThe PART 1 / PART 2 transcripts are kept, but the script build will show one insert again.`))return;
+  updateComm(c.id,'parts',null);render();
+});
+document.addEventListener('change',function luPartDurChange(e){
+  if(!e.target.classList?.contains('lu-part-dur'))return;
+  if(!luCanEdit())return;
+  const c=comms.find(x=>String(x.commNum)===String(e.target.dataset.commnum));if(!c||!commParts(c))return;
+  const raw=String(e.target.value||'').trim();
+  const secs=rosDurToSecs(raw.includes(':')?raw:(raw?raw+':00':''));
+  const parts=[...c.parts];parts[Number(e.target.dataset.part)-1]=secs?rosSecsToStr(secs):'';
+  updateComm(c.id,'parts',parts);render();
 });
 document.addEventListener('change',function luSlugChange(e){
   if(!e.target.classList?.contains('lu-slug'))return;
@@ -15310,9 +15403,9 @@ document.addEventListener('change',function rosStorySelHandler(e){
   rosFlushDomToItems(items);
   const it=items[idx];if(!it)return;
   const v=e.target.value;
-  if(v==='__none'){it.commNum=null;it.noStory=true;}
-  else if(v){it.commNum=String(v);it.noStory=false;}
-  else{it.commNum=null;it.noStory=false;}
+  if(v==='__none'){it.commNum=null;it.noStory=true;delete it.part;}
+  else if(v){const [cn,pt]=String(v).split('#');it.commNum=cn;it.noStory=false;if(pt)it.part=Number(pt);else delete it.part;}
+  else{it.commNum=null;it.noStory=false;delete it.part;}
   rosRenumberInsertLabels(items,rosCurrentEp);
   rosData[String(rosCurrentEp)].items=items;
   render();
