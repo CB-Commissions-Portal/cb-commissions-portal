@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.439';
+const BUILD_VERSION='3.10.442';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -274,6 +274,7 @@ let presCalData={}; // {dateStr: {presenterKey: {entries:[{commNum,storyName,pro
 let lineups={}; // {epNum: {director:'', presenter1:'', presenter2:'', items:[{commNum,liveStudio,liveDuration,liveNote}], savedAt}}
 let luCollapsed=new Set();
 let luHoldOpen=false; // Line-Ups sidebar: Inserts on Hold section expanded?
+let luPastUnlocked=new Set(); // Line-Ups: broadcast episodes a Super Admin has unlocked for editing (this session only)
 let studioCollapsed=new Set();
 let ppData={};
 let broadcastSearch='';
@@ -314,6 +315,9 @@ let rosScriptModal=null; // {epNum,itemIdx} — script editor modal
 let rosEditModal=null;   // {epNum,itemIdx} — full item edit modal
 let rosWysMenu=null;     // {x,y,epNum,itemIdx,col,part,partIdx} — open right-click menu on WYSIWYG TESTING tab
 let rosWysEdit=null;     // {epNum,itemIdx,field,camIdx} — which single field is inline-editing on WYSIWYG TESTING tab
+let rosAddAt=null; // v3.10.442: {ep, idx, where:'above'|'below'} — where "+ Add Item" puts the new row (null = at the end)
+let rosLinkModal=null; // v3.10.441: {epNum, proposal} — "Link to Line-Ups" preview for an older script
+let rosExportActive=false; // v3.10.441: Studio Script Build "Export Functions" tab
 let rosWysActive=false;  // toggles the 'ros' tab between the classic landing page and WYSIWYG mode, via the "EDIT IN WYSIWYG" button
 // True while the focused element is inside a WYSIWYG inline editor (script/position/screen/CGEN/
 // story title/camera — every one of them shares the [data-wys-editor] wrapper). Realtime listeners
@@ -991,7 +995,7 @@ async function saveROS(epNum,data){
   const updatedByName=currentUser?.displayName||currentUser?.email||'Unknown';
   const updatedAtStr=new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const _existing=rosData[epNum]||{};
-  const payload={rosLocked:_existing.rosLocked||false,rosLockedBy:_existing.rosLockedBy||null,rosLockedAt:_existing.rosLockedAt||null,...data};
+  const payload={rosLocked:_existing.rosLocked||false,rosLockedBy:_existing.rosLockedBy||null,rosLockedAt:_existing.rosLockedAt||null,...(_existing.preLinkItems?{preLinkItems:_existing.preLinkItems,preLinkAt:_existing.preLinkAt||null,preLinkBy:_existing.preLinkBy||null}:{}),...(_existing.removedItems?{removedItems:_existing.removedItems,removedAt:_existing.removedAt||null,removedBy:_existing.removedBy||null}:{}),...data};
   rosData[epNum]={...payload,updatedByName,updatedAtStr};
   try{await setDoc(doc(db,'run_of_show',String(epNum)),{...payload,updatedAt:serverTimestamp(),updatedByName,updatedAtStr});setSyncDot('live');return true;}
   catch(e){setSyncDot('offline');showToast('ROS save failed: '+e.message,true);return false;}
@@ -1006,7 +1010,7 @@ function subscribeROS(){
       snap.docs.forEach(d=>{
         const epId=d.id;
         const editingThisEp=(rosEditModal&&String(rosEditModal.epNum)===epId)||(rosScriptModal&&String(rosScriptModal.epNum)===epId)||(rosWysEdit&&String(rosWysEdit.epNum)===epId);
-        if(!editingThisEp){rosData[epId]={...d.data()};rosRenumberInsertLabels(rosData[epId].items);}
+        if(!editingThisEp){rosData[epId]={...d.data()};rosRenumberInsertLabels(rosData[epId].items,epId);}
       });
       if(!resolved){resolved=true;resolve();}
       else if(tab==='ros'&&!rosEditModal&&!rosScriptModal&&!rosWysEditorActive()){
@@ -1103,10 +1107,13 @@ function liveBlockKeys(rosItems){
 // Which commission each insert block belongs to. Purely positional: the 1st insert row in the running
 // order gets the 1st story in Line-Ups, the 2nd gets the 2nd, etc. The typed "INSERT 4" label is a manual
 // number and must never drive the pairing. Returns an array parallel to rosItems.
+// v3.10.441: an insert row that is linked to a story (v2 rows, it.commNum) always uses that story;
+// only unlinked (older) insert rows fall back to the positional pairing, skipping linked stories.
 function insertCommNumsByRow(rosItems,ep){
-  const epComs=getLineupOrderedComms(ep);
+  const linked=new Set(rosItems.filter(it=>it.type==='insert'&&it.commNum).map(it=>String(it.commNum)));
+  const epComs=getLineupOrderedComms(ep).filter(c=>!linked.has(String(c.commNum)));
   let n=0;
-  return rosItems.map(it=>it.type==='insert'?(epComs[n++]?.commNum||null):null);
+  return rosItems.map(it=>it.type!=='insert'?null:(it.commNum?String(it.commNum):(epComs[n++]?.commNum||null)));
 }
 // The blocks for an episode, in script order. Every screen/handler reads this — never the raw doc.
 function resolveLiveBlocks(ep){
@@ -1336,7 +1343,7 @@ function subscribeLineups(){
         if(!editingThis)lineups[ep]={...d.data()};
       });
       if(!resolved){resolved=true;resolve();}
-      else if(tab==='lineups'){const a=document.activeElement;if(!a?.classList.contains('lu-director')&&!a?.classList.contains('lu-pres1')&&!a?.classList.contains('lu-pres2')&&!a?.classList.contains('lu-live-note')&&!a?.classList.contains('lu-live-dur'))render();}
+      else if(tab==='lineups'){const a=document.activeElement;if(!a?.classList.contains('lu-director')&&!a?.classList.contains('lu-pres1')&&!a?.classList.contains('lu-pres2')&&!a?.classList.contains('lu-live-note')&&!a?.classList.contains('lu-live-dur')&&!a?.classList.contains('lu-slug'))render();}
     },e=>{console.error('Lineups snapshot:',e);if(!resolved){resolved=true;resolve();}});
   });
 }
@@ -1368,6 +1375,79 @@ function getLineupOrderedComms(ep){
   const byNum=new Map(comms.filter(c=>!c.decommissioned).map(c=>[String(c.commNum),c]));
   return order.map(cn=>byNum.get(cn)).filter(Boolean);
 }
+// ── Line-Ups owns episode allocation (v3.10.440) ──
+// Adding a story to an episode's Line-Up allocates it there (c.broadcastEpisode); removing it
+// un-allocates it. EDIT COMMISSION only shows the episode. Repeat Content episodes keep their own
+// repeat-airing link (c.repeatEps) and never change the story's original episode.
+function luMoveCommToEp(c,ep){
+  if(!c)return;
+  ep=String(ep);
+  const old=String(c.broadcastEpisode||'');
+  // A story plays (first-airing) in one episode only: take it out of every other normal Line-Up
+  Object.keys(lineups).forEach(k=>{
+    if(k===ep||isRepeatContent(k))return;
+    const olu=lineups[k];
+    if(olu&&(olu.items||[]).some(i=>!i.liveStudio&&String(i.commNum)===String(c.commNum))){
+      olu.items=olu.items.filter(i=>i.liveStudio||String(i.commNum)!==String(c.commNum));
+      saveLineup(k,olu);
+    }
+  });
+  if(old!==ep)updateComm(c.id,'broadcastEpisode',ep);
+}
+// Asks before taking a story away from another episode. Returns false if the user says no.
+function luConfirmMove(c,ep){
+  const old=String(c?.broadcastEpisode||'');
+  if(!old||old===String(ep))return true;
+  const d=resolveDate(Number(old));
+  const aired=d&&d<new Date().toISOString().split('T')[0];
+  return confirm(`"${c.storyName||c.commNum}" is allocated to EP ${old}${aired?' (already broadcast)':''}.\n\nMove it to EP ${ep}? It will be taken out of the EP ${old} Line-Up.`);
+}
+// ── Script slugs (v3.10.440) — one word per story (e.g. FIRE), set in Line-Ups and stored on the
+// commission (c.scriptSlug) so it follows the story to whichever episode it plays in. The Studio
+// Script Build turns it into INS_2_FIRE / CS_1_FIRE / UNV_2_FIRE / FRAME_FIRE.
+const SLUG_STOPWORDS=new Set(['THE','A','AN','OF','AND','IN','ON','TO','FOR','WITH','AT','BY','FROM','PART','DIE','EN','VAN','HET']);
+function cleanSlug(s){return String(s||'').toUpperCase().trim().replace(/[\s-]+/g,'_').replace(/[^A-Z0-9_]/g,'').replace(/_+/g,'_').replace(/^_|_$/g,'');}
+function slugFromWords(text){
+  const words=String(text||'').toUpperCase().replace(/[^A-Z0-9 ]+/g,' ').split(/\s+/).filter(Boolean);
+  const kept=words.filter(w=>!SLUG_STOPWORDS.has(w));
+  const pool=kept.length?kept:words;
+  if(!pool.length)return'';
+  const firstWord=pool.find(w=>!/^\d+$/.test(w))||pool[0];
+  const num=pool.find(w=>/^\d+$/.test(w)&&w!==firstWord);
+  return cleanSlug(firstWord+(num||''));
+}
+// Slug this story used in an earlier script: the nth INSERT row's INS_n_XXX, where the story is
+// nth in that episode's Line-Up (both numbers must agree, so a mismatched old script is ignored).
+function previousSlugFor(c){
+  if(!c)return'';
+  const eps=Object.keys(rosData||{}).sort((a,b)=>Number(b)-Number(a));
+  for(const ep of eps){
+    const order=getLineupOrder(ep);
+    const pos=order.indexOf(String(c.commNum));
+    if(pos<0)continue;
+    const ins=(rosData[ep]?.items||[]).filter(it=>it?.type==='insert');
+    const it=ins[pos];if(!it)continue;
+    for(const s of (it.slugs||(it.slug?[it.slug]:[]))){
+      const m=/^INS_(\d+)_(.+)$/i.exec(String(s||'').trim());
+      // Only trust it if the word really belongs to this story — an old script that no longer
+      // matches its Line-Up (e.g. a late swap) must not hand one story's slug to another.
+      if(m&&Number(m[1])===pos+1&&slugFitsStory(m[2],c))return cleanSlug(m[2]);
+    }
+  }
+  return'';
+}
+function slugFitsStory(x,c){
+  const L=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const X=L(x);if(!X)return false;
+  const hay=L(c.storyName)+'|'+L(c.shortName);
+  if(hay.includes(X))return true;
+  // or shares a 4+ letter word start with the story's name (e.g. FUMIGATE ~ FUMIGATION)
+  const words=String((c.storyName||'')+' '+(c.shortName||'')).toUpperCase().split(/[^A-Z0-9]+/).filter(w=>w.length>=4);
+  return words.some(w=>X.startsWith(w.slice(0,4))&&w.startsWith(X.slice(0,4)));
+}
+function suggestSlug(c){if(!c)return'';return previousSlugFor(c)||slugFromWords(c.shortName)||slugFromWords(c.storyName);}
+// The slug the script uses: the confirmed one if set, otherwise the suggestion.
+function commSlug(c){return c?(cleanSlug(c.scriptSlug)||suggestSlug(c)):'';}
 function sortByLineup(arr,ep){
   // Sorts any array of commission-like objects (must have .commNum) into Line-Up order.
   // Anything not in the Line-Up (e.g. no episode assigned yet) sorts to the end.
@@ -1791,7 +1871,7 @@ function subscribeData(){
     const active=document.activeElement;
     const editRow=active?.closest('tr[data-id]');
     const editId=editRow?Number(editRow.dataset.id):null;
-    const editingLineup=active?.classList.contains('lu-director')||active?.classList.contains('lu-pres1')||active?.classList.contains('lu-pres2')||active?.classList.contains('lu-live-note')||active?.classList.contains('lu-live-dur')||active?.classList.contains('pp-cell')||active?.classList.contains('pp-del-date')||active?.classList.contains('ec-inp')||active?.classList.contains('studio-ci');
+    const editingLineup=active?.classList.contains('lu-director')||active?.classList.contains('lu-pres1')||active?.classList.contains('lu-pres2')||active?.classList.contains('lu-live-note')||active?.classList.contains('lu-live-dur')||active?.classList.contains('lu-slug')||active?.classList.contains('pp-cell')||active?.classList.contains('pp-del-date')||active?.classList.contains('ec-inp')||active?.classList.contains('studio-ci');
     // Local draft rows (added via + Add Commission but not yet saved) never appear in `incoming` —
     // carry them across so a live update elsewhere doesn't wipe out an in-progress unsaved row.
     const drafts=comms.filter(c=>draftCommIds.has(c.id));
@@ -1803,7 +1883,7 @@ function subscribeData(){
   unsubSettings=onSnapshot(doc(db,'settings','main'),snap=>{
     if(snap.exists())settings={...settings,...snap.data()};
     const active=document.activeElement;
-    const editingLineup=active?.classList.contains('lu-director')||active?.classList.contains('lu-pres1')||active?.classList.contains('lu-pres2')||active?.classList.contains('lu-live-note')||active?.classList.contains('lu-live-dur')||active?.classList.contains('pp-cell')||active?.classList.contains('pp-del-date');
+    const editingLineup=active?.classList.contains('lu-director')||active?.classList.contains('lu-pres1')||active?.classList.contains('lu-pres2')||active?.classList.contains('lu-live-note')||active?.classList.contains('lu-live-dur')||active?.classList.contains('lu-slug')||active?.classList.contains('pp-cell')||active?.classList.contains('pp-del-date');
     if(active?.classList?.contains('tr-live-area')){trStructDirty=true;return;}
     if(!active?.closest('tr[data-id]')&&!editingLineup&&!rosWysEditorActive())render();
   });
@@ -2158,7 +2238,7 @@ function render(){
   }
   if(rosEditModal) setTimeout(updateRosEditPreview,0);
   if(tab==='ros'&&rosWysActive&&rosWysEdit) setTimeout(()=>{
-    const el=document.querySelector('[data-wys-editor] .wys-inline-ta, [data-wys-editor] .wys-cam-desig-inp');
+    const el=document.querySelector('[data-wys-editor] .wys-inline-ta, [data-wys-editor] .wys-cam-desig-inp, [data-wys-editor] .wys-cgen-l1');
     // preventScroll: Safari mis-scrolls focus() inside the zoomed page (jumped to the top after
     // "Copy slug to Screen Info") — the editor opens where the user right-clicked, already in view.
     const sc=document.getElementById('roswys-scroll'),top=sc?sc.scrollTop:0;
@@ -2545,7 +2625,7 @@ function renderContent(epNums,nextEp,paid,remaining){
   if(tab==='prerecords'&&PREREC_VIEW_ROLES.includes(role))return renderPreRecords();
   if(tab==='deliverables'&&['admin','deputyadmin'].includes(currentRole)&&!previewRole)return renderDeliverables(epNums);
   if(tab==='lineups'&&['admin','deputyadmin','operations','production','prodmgmt','editorial','director','transcripts'].includes(role))return renderLineups(epNums);
-  if(tab==='ros'&&['admin','deputyadmin','editorial','content','director'].includes(role))return(rosWysActive&&rosCurrentEp&&!rosEpModal)?renderRunOfShowWysiwyg():renderRunOfShow();
+  if(tab==='ros'&&['admin','deputyadmin','editorial','content','director'].includes(role))return(rosExportActive&&rosCurrentEp&&!rosEpModal)?renderRosExports():(rosWysActive&&rosCurrentEp&&!rosEpModal)?renderRunOfShowWysiwyg():renderRunOfShow();
   if(tab==='transcripts'&&['admin','deputyadmin','production','transcripts'].includes(role))return renderTranscripts(epNums);
   if(tab==='broadcast'&&role!=='afm'&&role!=='transcripts')return renderBroadcastList();
   if(tab==='contracts'&&((currentRole==='admin'&&!previewRole)||currentRole==='finance'))return renderContracts();
@@ -7578,57 +7658,65 @@ function rosSecsToStr(secs){
   return`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
 }
 
-// Available item types for the "Add Item" menu
+// Available item types for the "Add Item" menu.
+// v2 (v3.10.441): Run of Show builds the STRUCTURE only. v2 items are numbered, slugged and given
+// their content/duration automatically from Line-Ups (see rosApplyAuto). Entries marked hidden are
+// the pre-v2 types: never offered in the menu again, but kept so older scripts still resolve.
 const ROS_ITEM_TYPES=[
-  // Fixed (locked, grey)
-  {key:'fixed_logo',     label:'CARTE BLANCHE OPENING LOGO', type:'fixed',  defaultDur:'0:00:30', locked:true, group:'Fixed', defaultSlug:'CB2026_OPENING_LOGO', defaultSource:'A', defaultSound:'A'},
-  {key:'fixed_bumperout',label:'BUMPER OUT',                  type:'fixed',  defaultDur:'0:00:03', locked:true, group:'Fixed', defaultSlug:'CB2026_BUMPER_OUT', defaultSource:'A', defaultSound:'A'},
-  {key:'fixed_bumperin', label:'BUMPER IN',                   type:'fixed',  defaultDur:'0:00:03', locked:true, group:'Fixed', defaultSlug:'CB2026_BUMPER_IN', defaultSource:'A', defaultSound:'A'},
-  {key:'fixed_credits',  label:'CLOSING CREDITS',             type:'fixed',  defaultDur:'0:00:30', locked:true, group:'Fixed'},
-  // Live / Links (blue)
-  {key:'live_opening',   label:'OPENING LINK (WITH SHOW OPENER)', type:'live', defaultDur:'', group:'Live'},
-  {key:'live_cs_dial',   label:'COLD START 2',         type:'live',   defaultDur:'', group:'Live'},
-  {key:'live_link_ins',  label:'LINK TO INSERT',              type:'live',   defaultDur:'', group:'Live'},
-  {key:'live_link_brk',  label:'LINK TO BREAK',               type:'live',   defaultDur:'', group:'Live'},
-  {key:'live_link_int',  label:'LINK TO INTERVIEW',           type:'live',   defaultDur:'', group:'Live'},
-  {key:'live_studio_int',label:'STUDIO INTERVIEW',            type:'live',   defaultDur:'', group:'Live'},
-  {key:'live_update',    label:'LIVE UPDATE',                 type:'live',   defaultDur:'', group:'Live'},
-  {key:'live_closing',   label:'CLOSING LINK',                type:'live',   defaultDur:'', group:'Live'},
-  // Inserts (orange)
-  {key:'insert', label:'INSERT', type:'insert', defaultDur:'', group:'Insert'},
-  // Cold Start Clips (purple)
-  {key:'cold1',  label:'COLD START CLIP 1', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold2',  label:'COLD START CLIP 2', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold3',  label:'COLD START CLIP 3', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold4',  label:'COLD START CLIP 4', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold5',  label:'COLD START CLIP 5', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold6',  label:'COLD START CLIP 6', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold7',  label:'COLD START CLIP 7', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  {key:'cold8',  label:'COLD START CLIP 8', type:'coldstart', defaultDur:'', group:'Cold Start'},
-  // UP NEXT (green)
-  {key:'upvis1', label:'UP NEXT VISUAL 1',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis2', label:'UP NEXT VISUAL 2',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis3', label:'UP NEXT VISUAL 3',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis4', label:'UP NEXT VISUAL 4',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups1', label:'UP NEXT UPSOUND 1',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups2', label:'UP NEXT UPSOUND 2',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups3', label:'UP NEXT UPSOUND 3',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups4', label:'UP NEXT UPSOUND 4',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis5', label:'UP NEXT VISUAL 5',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis6', label:'UP NEXT VISUAL 6',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis7', label:'UP NEXT VISUAL 7',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upvis8', label:'UP NEXT VISUAL 8',   type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups5', label:'UP NEXT UPSOUND 5',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups6', label:'UP NEXT UPSOUND 6',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups7', label:'UP NEXT UPSOUND 7',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  {key:'upups8', label:'UP NEXT UPSOUND 8',  type:'upnext', defaultDur:'', group:'UP NEXT'},
-  // Commercial Breaks (dark)
-  {key:'break1', label:'COMMERCIAL BREAK 1', type:'break', defaultDur:'0:00:00', locked:true, group:'Break'},
-  {key:'break2', label:'COMMERCIAL BREAK 2', type:'break', defaultDur:'0:00:00', locked:true, group:'Break'},
-  {key:'break3', label:'COMMERCIAL BREAK 3', type:'break', defaultDur:'0:00:00', locked:true, group:'Break'},
-  {key:'break4', label:'COMMERCIAL BREAK 4', type:'break', defaultDur:'0:00:00', locked:true, group:'Break'},
-  {key:'break5', label:'COMMERCIAL BREAK 5', type:'break', defaultDur:'0:00:00', locked:true, group:'Break'},
-  {key:'break6', label:'COMMERCIAL BREAK 6', type:'break', defaultDur:'0:00:00', locked:true, group:'Break'},
+  // Fixed (locked, grey) — slugs, sources and durations baked in
+  {key:'fixed_logo',     label:'CARTE BLANCHE OPENING LOGO', type:'fixed',  defaultDur:'0:00:30', locked:true, group:'Fixed', defaultSlug:'CB_OPENING_LOGO', defaultSource:'A', defaultSound:'A', v2:true},
+  {key:'fixed_bumperout',label:'BUMPER OUT',                  type:'fixed',  defaultDur:'0:00:03', locked:true, group:'Fixed', defaultSlug:'CB_BUMPER_OUT', defaultSource:'A', defaultSound:'A', v2:true},
+  {key:'fixed_bumperin', label:'BUMPER IN',                   type:'fixed',  defaultDur:'0:00:03', locked:true, group:'Fixed', defaultSlug:'CB_BUMPER_IN', defaultSource:'A', defaultSound:'A', v2:true},
+  {key:'fixed_credits',  label:'CLOSING CREDITS',             type:'fixed',  defaultDur:'0:00:30', locked:true, group:'Fixed', defaultSlug:'CB_CREDITS', defaultSource:'A', defaultSound:'A', v2:true},
+  // Live (blue) — everything said live in studio
+  {key:'live_opening',   label:'SHOW OPENER',                 type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_cs_dial',   label:'COLD START 2',                type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_link_ins',  label:'LINK TO INSERT',              type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_link_brk',  label:'LINK TO BREAK',               type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_link_int',  label:'LINK TO INTERVIEW',           type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_studio_int',label:'STUDIO INTERVIEW',            type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_update',    label:'LIVE UPDATE',                 type:'live',   defaultDur:'', group:'Live', v2:true},
+  {key:'live_closing',   label:'CLOSING LINK',                type:'live',   defaultDur:'', group:'Live', v2:true},
+  // Insert (orange) — story, slug, duration from Line-Ups / commission
+  {key:'insert', label:'INSERT', type:'insert', defaultDur:'', group:'Insert', defaultSource:'B', defaultSound:'B', v2:true},
+  // Cold Start Clip (purple) — numbered automatically, story picked, duration typed in WYSIWYG
+  {key:'coldclip', label:'COLD START CLIP', type:'coldstart', defaultDur:'', group:'Cold Start', v2:true},
+  // Up Next (green) — numbered by the break they lead into
+  {key:'upvis', label:'UP NEXT VISUAL',  type:'upnext', defaultDur:'', group:'Up Next', v2:true},
+  {key:'upups', label:'UP NEXT UPSOUND', type:'upnext', defaultDur:'', group:'Up Next', v2:true},
+  // Commercial Break (dark) — numbered automatically
+  {key:'break', label:'COMMERCIAL BREAK', type:'break', defaultDur:'0:00:00', locked:true, group:'Commercial Break', v2:true},
+  // ── pre-v2 types (hidden; older scripts only) ──
+  {key:'cold1',  label:'COLD START CLIP 1', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold2',  label:'COLD START CLIP 2', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold3',  label:'COLD START CLIP 3', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold4',  label:'COLD START CLIP 4', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold5',  label:'COLD START CLIP 5', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold6',  label:'COLD START CLIP 6', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold7',  label:'COLD START CLIP 7', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'cold8',  label:'COLD START CLIP 8', type:'coldstart', defaultDur:'', group:'Cold Start', hidden:true},
+  {key:'upvis1', label:'UP NEXT VISUAL 1',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis2', label:'UP NEXT VISUAL 2',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis3', label:'UP NEXT VISUAL 3',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis4', label:'UP NEXT VISUAL 4',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups1', label:'UP NEXT UPSOUND 1',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups2', label:'UP NEXT UPSOUND 2',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups3', label:'UP NEXT UPSOUND 3',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups4', label:'UP NEXT UPSOUND 4',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis5', label:'UP NEXT VISUAL 5',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis6', label:'UP NEXT VISUAL 6',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis7', label:'UP NEXT VISUAL 7',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upvis8', label:'UP NEXT VISUAL 8',   type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups5', label:'UP NEXT UPSOUND 5',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups6', label:'UP NEXT UPSOUND 6',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups7', label:'UP NEXT UPSOUND 7',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'upups8', label:'UP NEXT UPSOUND 8',  type:'upnext', defaultDur:'', group:'UP NEXT', hidden:true},
+  {key:'break1', label:'COMMERCIAL BREAK 1', type:'break', defaultDur:'0:00:00', locked:true, group:'Break', hidden:true},
+  {key:'break2', label:'COMMERCIAL BREAK 2', type:'break', defaultDur:'0:00:00', locked:true, group:'Break', hidden:true},
+  {key:'break3', label:'COMMERCIAL BREAK 3', type:'break', defaultDur:'0:00:00', locked:true, group:'Break', hidden:true},
+  {key:'break4', label:'COMMERCIAL BREAK 4', type:'break', defaultDur:'0:00:00', locked:true, group:'Break', hidden:true},
+  {key:'break5', label:'COMMERCIAL BREAK 5', type:'break', defaultDur:'0:00:00', locked:true, group:'Break', hidden:true},
+  {key:'break6', label:'COMMERCIAL BREAK 6', type:'break', defaultDur:'0:00:00', locked:true, group:'Break', hidden:true},
 ];
 
 function rosGenUid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
@@ -7640,8 +7728,9 @@ function rosItemTransKey(item){return item.uid||item.key;}
 // and a link takes the number of the next insert below it (one past the last if none is below yet).
 // Only the visible label changes, never item.key, because transcript blocks can be stored by key.
 // Commercial Breaks and UP NEXTs are deliberately excluded: they don't follow the insert count.
-function rosRenumberInsertLabels(items){
+function rosRenumberInsertLabels(items,ep){
   if(!Array.isArray(items))return items;
+  try{rosApplyAuto(items,ep??rosCurrentEp);}catch(e){console.error('rosApplyAuto',e);}
   let next=items.filter(it=>it?.type==='insert').length+1;
   for(let i=items.length-1;i>=0;i--){
     const it=items[i];if(!it)continue;
@@ -7653,10 +7742,257 @@ function rosRenumberInsertLabels(items){
 function rosNewItem(key){
   const def=ROS_ITEM_TYPES.find(t=>t.key===key)||{label:key,type:'live',defaultDur:''};
   const item={key,uid:rosGenUid(),type:def.type,label:def.label,content:'',duration:def.defaultDur||'',locked:!!def.locked};
+  if(def.v2)item.v2=true;
   if(def.defaultSlug){item.slug=def.defaultSlug;item.slugs=[def.defaultSlug];}
   if(def.defaultSource){item.slugSources=[def.defaultSource];}
-  if(def.defaultSound){item.sound=def.defaultSound;}
+  if(def.defaultSound){if(def.v2)item.soundClipJockey=def.defaultSound;else item.sound=def.defaultSound;}
   return item;
+}
+// ── v2 automatic script structure (v3.10.441) ──────────────────────────────────────────────
+// Live items that may or may not be about a story: flagged red until a story (or "not about a
+// story") is chosen, so e.g. a Right of Reply in a Link to Break moves with its story.
+const ROS_STORY_FLAG_KEYS=new Set(['live_link_brk','live_update','live_studio_int','live_link_int','live_closing']);
+function rosIsStoryRow(it){return !!it&&!!it.v2&&(['insert','coldclip','upvis','upups','live_link_ins'].includes(it.key)||ROS_STORY_FLAG_KEYS.has(it.key));}
+function rosFindComm(cn){return cn?comms.find(c=>String(c.commNum)===String(cn)&&!c.decommissioned)||null:null;}
+// For each row, the story of the nearest INSERT below it (Link to Insert follows its insert)
+function rosNextInsertComms(items){
+  const out=new Array(items.length).fill(null);let nxt=null;
+  for(let i=items.length-1;i>=0;i--){const it=items[i];if(it?.type==='insert')nxt=it.commNum||null;out[i]=nxt;}
+  return out;
+}
+// The story a row belongs to (Link to Insert: derived from the insert below; others: chosen)
+function rosRowCommNum(items,i){
+  const it=items[i];if(!it)return null;
+  if(it.v2&&it.key==='live_link_ins')return rosNextInsertComms(items)[i];
+  return it.commNum||null;
+}
+// Recomputes numbering, slugs, content and insert durations for v2 rows (older rows untouched).
+// Idempotent — safe to call on every render, save and export.
+function rosApplyAuto(items,ep){
+  if(!Array.isArray(items))return items;
+  const nextIns=rosNextInsertComms(items);
+  let ins=0,brk=0,cs=0;
+  const setSlug=(it,val)=>{
+    const rest=(it.slugs||(it.slug?[it.slug]:[])).slice(it.autoSlugSet?1:0);
+    it.slugs=[val,...rest];it.slug=val;it.autoSlugSet=true;
+    if(!it.slugSources)it.slugSources=[''];
+  };
+  items.forEach((it,i)=>{
+    if(!it)return;
+    if(it.type==='insert')ins++;
+    if(it.type==='break')brk++;
+    if(it.type==='coldstart')cs++;
+    if(!it.v2)return;
+    const cn=it.key==='live_link_ins'?nextIns[i]:it.commNum;
+    const c=rosFindComm(cn);
+    const sl=c?commSlug(c):'';
+    const withStory=(base)=>sl?base+'_'+sl:base;
+    switch(it.key){
+      case 'insert':
+        setSlug(it,withStory('INS_'+ins));
+        it.content=c?(c.storyName||''):'';
+        if(c){const d=rosDurToSecs(durForCommGlobal(c));if(d)it.duration=rosSecsToStr(d);}
+        break;
+      case 'coldclip':
+        it.label='COLD START CLIP '+cs;
+        setSlug(it,withStory('CS_'+cs));
+        it.content=c?(c.storyName||''):'';
+        break;
+      case 'upvis':case 'upups':{
+        const n=brk+1;
+        it.label=(it.key==='upvis'?'UP NEXT VISUAL ':'UP NEXT UPSOUND ')+n;
+        setSlug(it,withStory((it.key==='upvis'?'UNV_':'UNU_')+n));
+        it.content=c?(c.storyName||''):'';
+        break;}
+      case 'break':
+        it.label='COMMERCIAL BREAK '+brk;
+        break;
+      case 'live_cs_dial':
+        // Cold Start 2 clips (Screen slugs) continue the Cold Start Clip numbering in running order
+        if(Array.isArray(it.prodBlocks)){
+          it.prodBlocks.forEach(b=>{
+            if(b.kind!=='vt'||b.auto!=='cs')return;
+            cs++;
+            const bc=rosFindComm(b.commNum);
+            b.slug='CS_'+cs+(bc?'_'+commSlug(bc):'');
+          });
+          // labels pointing at clips that were deleted become "no label"
+          if(Array.isArray(it.paraTags)){const ids=new Set(it.prodBlocks.map(b=>b.id));it.paraTags=it.paraTags.map(t=>t&&t.clip&&!ids.has(t.clip)?null:t);}
+        }
+        break;
+      case 'live_link_ins':{
+        // FRAME_<story> is Screen info on the Blue screen, always following the insert below
+        if(!Array.isArray(it.prodBlocks))it.prodBlocks=rosResolveProdBlocks(it,{includeAutoCam:false});
+        const fb=it.prodBlocks.find(b=>b.kind==='vt'&&b.auto==='frame');
+        if(sl){
+          if(fb)fb.slug='FRAME_'+sl;
+          else it.prodBlocks.unshift({id:'vt-frame',kind:'vt',auto:'frame',slug:'FRAME_'+sl,source:'BLUE'});
+        } else if(fb)fb.slug=''; // kept (with its chosen source) until an insert is below again
+        it.content=c?(c.storyName||''):'';
+        break;}
+      default:
+        if(ROS_STORY_FLAG_KEYS.has(it.key))it.content=c?(c.storyName||''):'';
+    }
+  });
+  return items;
+}
+// ── Script paragraphs + "belongs to" labels (v3.10.441) ──
+// A paragraph = consecutive non-empty script lines. item.paraTags[i] labels paragraph i:
+// {clip:<Cold Start 2 clip block id>} or {commNum:<story>}; null = no label (never moves).
+// Labels show in WYSIWYG only — they never print.
+function rosScriptParas(script){
+  const out=[];let cur=null;
+  String(script||'').split('\n').forEach(l=>{if(l.trim()){if(!cur){cur=[];out.push(cur);}cur.push(l);}else cur=null;});
+  return out.map(ls=>ls.join('\n'));
+}
+// Sets an item's script, carrying each paragraph's label across the edit by matching text
+// (exact first, then ≥50% shared words), so editing one paragraph never shifts other labels.
+function rosSetScript(it,newScript){
+  if(!it)return;
+  const tags=Array.isArray(it.paraTags)?it.paraTags:[];
+  if(tags.some(Boolean)&&newScript!==it.script){
+    const oldP=rosScriptParas(it.script),newP=rosScriptParas(newScript);
+    const words=t=>new Set(String(t).toLowerCase().match(/[a-z0-9']+/g)||[]);
+    const pairs=[];
+    newP.forEach((np,j)=>oldP.forEach((op,i)=>{
+      if(!tags[i])return;
+      let sc;
+      if(np.trim()===op.trim())sc=2+(i===j?0.5:0);
+      else{const a=words(np),b=words(op);const inter=[...a].filter(x=>b.has(x)).length;sc=inter/Math.max(1,a.size,b.size);}
+      if(sc>=0.5)pairs.push([sc,i,j]);
+    }));
+    pairs.sort((x,y)=>y[0]-x[0]);
+    const usedI=new Set(),nt=new Array(newP.length).fill(null);
+    pairs.forEach(([,i,j])=>{if(usedI.has(i)||nt[j])return;usedI.add(i);nt[j]=tags[i];});
+    it.paraTags=nt;
+  }
+  it.script=newScript;
+}
+// Items whose script paragraphs can carry labels: COLD START 2 (clip labels) and the links that
+// may hold a Right of Reply (story labels).
+function rosParaTagMode(it){
+  if(!it||!it.v2)return'';
+  if(it.key==='live_cs_dial')return'clip';
+  if(ROS_STORY_FLAG_KEYS.has(it.key))return'story';
+  return'';
+}
+// Label text for a paragraph tag: "CS_5_FIRE" / "FIRE"
+function rosParaTagText(it,tag){
+  if(!tag)return'';
+  if(tag.clip){const b=(it.prodBlocks||[]).find(x=>x.id===tag.clip);return b?(b.slug||'CS clip'):'';}
+  if(tag.commNum){const c=rosFindComm(tag.commNum);return c?commSlug(c):'';}
+  return'';
+}
+// ── Link up an older script to Line-Ups (v3.10.441) ─────────────────────────────────────────
+// Converts rows built the old way into v2 rows linked to their stories. Stories are matched from
+// the old slugs (INS_2_FIRE → FIRE), then the typed content, then Line-Up order. A copy of the
+// original rows is kept (preLinkItems) so a Super Admin can undo it.
+const ROS_AUTO_SLUG_RE=/^(INS|CS|UNV|UNU)_\d+_?(.*)$|^FRAME_(.+)$/i;
+function rosMatchStory(text,ep){
+  const X=cleanSlug(text);if(!X)return null;
+  const pool=getLineupOrderedComms(ep);
+  const hit=pool.find(c=>commSlug(c)===X)||pool.find(c=>cleanSlug(c.shortName)===X||slugFromWords(c.shortName)===X)
+    ||pool.find(c=>slugFromWords(c.storyName)===X)||pool.find(c=>X.length>=4&&cleanSlug(c.storyName).replace(/_/g,'').includes(X.replace(/_/g,'')));
+  return hit?String(hit.commNum):null;
+}
+function rosStoryFromSlugs(it,ep){
+  for(const sl of (it.slugs||(it.slug?[it.slug]:[]))){const m=ROS_AUTO_SLUG_RE.exec(String(sl||'').trim());if(m){const x=m[2]||m[3]||'';const cn=rosMatchStory(x,ep);if(cn)return cn;}}
+  return null;
+}
+function rosNeedsLinkUp(items){return (items||[]).some(it=>it&&!it.v2&&it.type!=='fixed');}
+// Proposal: one entry per row — {kind:'story'|'plain'|'keep', commNum, newKey, note}
+function rosLinkUpProposal(items,ep){
+  const order=getLineupOrderedComms(ep);
+  const used=new Set();
+  const out=items.map(it=>{
+    if(!it||it.v2)return{kind:'keep',note:'Already linked'};
+    if(it.type==='fixed')return{kind:'keep',note:'Fixed — unchanged'};
+    if(it.type==='break')return{kind:'plain',newKey:'break'};
+    if(it.type==='insert'){const cn=rosStoryFromSlugs(it,ep)||rosMatchStory(it.content,ep);if(cn)used.add(cn);return{kind:'story',newKey:'insert',commNum:cn};}
+    if(it.type==='coldstart')return{kind:'story',newKey:'coldclip',commNum:rosStoryFromSlugs(it,ep)||rosMatchStory(it.content,ep)};
+    if(it.type==='upnext'){const vis=/VISUAL/i.test(it.label||'')||/^upvis/.test(it.key||'');return{kind:'story',newKey:vis?'upvis':'upups',commNum:rosStoryFromSlugs(it,ep)||rosMatchStory(it.content,ep)};}
+    // live rows keep their key
+    if(ROS_STORY_FLAG_KEYS.has(it.key))return{kind:'story',newKey:it.key,commNum:rosMatchStory(it.content,ep),optional:true};
+    return{kind:'plain',newKey:it.key};
+  });
+  // unmatched inserts: next Line-Up story not yet used
+  out.forEach((p,i)=>{if(p.kind==='story'&&p.newKey==='insert'&&!p.commNum){const c=order.find(c=>!used.has(String(c.commNum)));if(c){p.commNum=String(c.commNum);p.guessed=true;used.add(p.commNum);}}});
+  return out;
+}
+function rosApplyLinkUp(items,ep,proposal){
+  const keys=liveBlockKeys(items); // keep transcript blocks attached to the same rows
+  return items.map((orig,i)=>{
+    const p=proposal[i];
+    if(!orig||p.kind==='keep')return orig;
+    const it=JSON.parse(JSON.stringify(orig));
+    if(!it.uid)it.uid=keys[i];
+    it.key=p.newKey;it.v2=true;
+    if(p.kind==='story'){if(p.commNum){it.commNum=String(p.commNum);it.noStory=false;}else if(p.optional&&p.noStory){it.noStory=true;}}
+    // Split old slugs: auto-type ones (INS_/CS_/UNV_/UNU_/FRAME_) are replaced by the automatic
+    // slug; CB_BACKGROUND… becomes a CB_BLUE_LOGO screen slug; any other slug stays as an extra.
+    const slugs=(it.slugs||(it.slug?[it.slug]:[]));const srcs=it.slugSources||[];
+    let autoSrc='';const keepS=[],keepR=[],vtAdd=[],dropText=new Set();
+    slugs.forEach((sl,si)=>{
+      const t=String(sl||'').trim();if(!t)return;
+      const src=srcs[si]||'';const txt=(src?src+' - ':'')+t;
+      if(ROS_AUTO_SLUG_RE.test(t)){
+        dropText.add(txt);dropText.add(t);
+        if(/^CS_/i.test(t)&&it.key==='live_cs_dial'){const m=ROS_AUTO_SLUG_RE.exec(t);vtAdd.push({id:'cs-'+rosGenUid(),kind:'vt',auto:'cs',commNum:rosMatchStory(m[2]||'',ep),source:src==='PURPLE'?'PURPLE':'BLUE',slug:''});}
+        else if(/^FRAME_/i.test(t)){vtAdd.push({id:'vt-frame',kind:'vt',auto:'frame',slug:'',source:src||'BLUE'});}
+        else if(!autoSrc)autoSrc=src;
+      } else if(/^CB_BACKGROUND/i.test(t)){dropText.add(txt);dropText.add(t);vtAdd.push({id:'vt-'+rosGenUid(),kind:'vt',slug:'CB_BLUE_LOGO',source:'PURPLE'});}
+      else{keepS.push(t);keepR.push(src);}
+    });
+    const hasAutoSlug=['insert','coldclip','upvis','upups'].includes(it.key);
+    it.slugs=hasAutoSlug?['',...keepS]:keepS;it.slugSources=hasAutoSlug?[autoSrc||(it.key==='insert'?'B':''),...keepR]:keepR;
+    it.slug=it.slugs[0]||'';it.autoSlugSet=hasAutoSlug;
+    if(vtAdd.length||Array.isArray(it.prodBlocks)){
+      let pb=rosResolveProdBlocks(it,{includeAutoCam:false}).filter(b=>!(b.kind==='screen'&&(b.fromSlugIdx!==undefined||dropText.has(String(b.text||'').trim()))));
+      pb.forEach(b=>{if(b.fromSlugIdx!==undefined)delete b.fromSlugIdx;});
+      it.prodBlocks=[...vtAdd,...pb];
+    }
+    return it;
+  });
+}
+// Every slug an item puts on the VT list, in order: its own slugs, then Screen-slug blocks
+// (FRAME_, CB_BLUE_LOGO, Cold Start 2 clips) in production-column order.
+function rosItemVtList(item){
+  const out=[];
+  const slugs=(item.slugs||(item.slug?[item.slug]:[])).filter(Boolean);
+  const sources=item.slugSources||[];
+  slugs.forEach((sl,si)=>out.push({slug:sl,source:sources[si]||''}));
+  if(Array.isArray(item.prodBlocks))item.prodBlocks.forEach(b=>{if(b.kind==='vt'&&b.slug)out.push({slug:b.slug,source:b.source||''});});
+  return out;
+}
+// Screen-slug block text as printed: "BLUE - FRAME_FIRE"
+function rosVtText(b){return (b.source?b.source+' - ':'')+(b.slug||'');}
+// Default story for a new row: Insert → next Line-Up story not yet used by an insert row;
+// Up Next → the story that plays straight after the break it leads into (in a top-down build
+// that's the Line-Up story after the inserts already placed).
+function rosDefaultStoryFor(key,items,ep){
+  const order=getLineupOrderedComms(ep);
+  if(key==='insert'){
+    const used=new Set(items.filter(it=>it.type==='insert'&&it.commNum).map(it=>String(it.commNum)));
+    return order.find(c=>!used.has(String(c.commNum)))?.commNum||null;
+  }
+  if(key==='upvis'||key==='upups'){
+    const insAbove=items.filter(it=>it.type==='insert').length;
+    return order[insAbove]?.commNum||null;
+  }
+  return null;
+}
+// What still needs attention on a v2 row (shown in red in Run of Show)
+function rosRowProblem(items,i,ep){
+  const it=items[i];if(!it||!it.v2)return'';
+  const cn=rosRowCommNum(items,i);
+  const inLineup=cn&&getLineupOrder(ep).includes(String(cn));
+  if(it.key==='live_link_ins')return cn?(inLineup?'':'The insert below is not in this episode\'s Line-Up'):'No insert below this link';
+  if(!rosIsStoryRow(it))return'';
+  if(ROS_STORY_FLAG_KEYS.has(it.key)&&!cn&&!it.noStory)return'Choose the story this is about — or "Not about a story"';
+  if(!cn&&!it.noStory)return'Choose a story';
+  if(cn&&!rosFindComm(cn))return'This story no longer exists';
+  if(cn&&!inLineup)return'This story is no longer in this episode\'s Line-Up';
+  return'';
 }
 
 function renderRunOfShow(){
@@ -7684,6 +8020,8 @@ function renderRunOfShow(){
         <div style="display:flex;align-items:center;gap:10px">
           ${hasSaved?`<span style="font-size:13px;background:#dcfce7;color:#16a34a;padding:4px 10px;border-radius:4px;border:1px solid #86efac;font-weight:700">HAS RUN OF SHOW</span>`:''}
           ${rosData[String(ep)]?.rosLocked?`<span style="font-size:13px;background:#fee2e2;color:#b91c1c;padding:4px 10px;border-radius:4px;border:1px solid #fca5a5;font-weight:700">🔒 LOCKED</span>`:''}
+          ${isSuperAdmin&&hasSaved?`<button class="btn ros-remove-script" data-ep="${ep}" title="Super Admin: clear this episode's script so it can be built again from scratch" style="font-size:13px;padding:5px 10px;font-weight:800;border-color:#dc2626;color:#dc2626;background:#fff">🗑 REMOVE SCRIPT</button>`:''}
+          ${isSuperAdmin&&!hasSaved&&rosData[String(ep)]?.removedItems?.length?`<button class="btn ros-restore-script" data-ep="${ep}" title="Put back the script removed ${esc(rosData[String(ep)].removedAt||'')}" style="font-size:13px;padding:5px 10px;font-weight:700;border-color:#9ca3af;color:#6b7280;background:#fff">↩ Restore removed script</button>`:''}
           <span style="color:#c084fc;font-size:24px;font-weight:300">→</span>
         </div>
       </div>`;
@@ -7708,6 +8046,7 @@ function renderRunOfShow(){
   const epLabel=`S${currentSeason} EP ${String(epNum).padStart(2,'0')}`;
   const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'No date set';
   const items=(rosData[String(epNum)]?.items)||[];
+  rosRenumberInsertLabels(items,epNum);
 
   // Compute episode durations (cumulative from bottom)
   const totalSecs=items.reduce((s,it)=>s+rosDurToSecs(it.duration),0);
@@ -7730,8 +8069,8 @@ function renderRunOfShow(){
     const epDurSecs=epDurs[i];
 
     // Slug display (read-only in main view)
-    const slugDisplay=(item.slugs||(item.slug?[item.slug]:[])).filter(Boolean)
-      .map(s=>`<div style="font-size:18px;color:#b45309;font-weight:700;margin-bottom:4px">${esc(s)}</div>`)
+    const slugDisplay=rosItemVtList(item)
+      .map(v=>`<div style="font-size:18px;color:#b45309;font-weight:700;margin-bottom:4px">${esc(v.slug)}${v.source?`<span style="font-size:13px;color:#15803d;margin-left:8px">${esc(v.source)}</span>`:''}</div>`)
       .join('')||'<span style="color:#9ca3af;font-size:18px">—</span>';
 
     // Content (editable inline)
@@ -7739,20 +8078,50 @@ function renderRunOfShow(){
       item.upsound?`<span style="font-size:11px;font-weight:800;background:#ede9fe;color:#7c3aed;padding:2px 7px;border-radius:3px;border:1px solid #c4b5fd;letter-spacing:.5px;margin-right:4px">UPS</span>`:'',
       item.voiceOver?`<span style="font-size:11px;font-weight:800;background:#ede9fe;color:#7c3aed;padding:2px 7px;border-radius:3px;border:1px solid #c4b5fd;letter-spacing:.5px">VO</span>`:''
     ].filter(Boolean).join(''):'';
-    const contentCell=item.type!=='fixed'&&item.type!=='break'
+    // v2 story rows: content comes from the chosen story (or the insert below, for Link to Insert)
+    const problem=rosRowProblem(items,i,epNum);
+    const problemHtml=problem?`<div class="ros-problem" style="margin-top:6px;font-size:14px;font-weight:800;color:#dc2626">⚠ ${esc(problem)}</div>`:'';
+    let v2Content=null;
+    if(item.v2&&rosIsStoryRow(item)){
+      const cnNow=rosRowCommNum(items,i);
+      const cNow=rosFindComm(cnNow);
+      if(item.key==='live_link_ins'){
+        v2Content=`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'};font-style:${cNow?'normal':'italic'}">${esc(cNow?.storyName||'—')}</span><div style="font-size:12px;color:#9ca3af;margin-top:3px">Follows the insert below</div>${problemHtml}</div>`;
+      } else {
+        const opts=getLineupOrderedComms(epNum);
+        const usedByIns=new Set(items.filter((it,k)=>k!==i&&it.type==='insert'&&it.commNum).map(it=>String(it.commNum)));
+        const optHtml=opts.map(c=>`<option value="${esc(String(c.commNum))}" ${String(c.commNum)===String(cnNow||'')?'selected':''}>${esc(commSlug(c))} — ${esc(c.storyName||'')}${item.key==='insert'&&usedByIns.has(String(c.commNum))?' (already an insert)':''}</option>`).join('');
+        const orphan=cnNow&&!opts.some(c=>String(c.commNum)===String(cnNow))?`<option value="${esc(String(cnNow))}" selected>${esc(cNow?.storyName||String(cnNow))} (not in Line-Up)</option>`:'';
+        const flagKey=ROS_STORY_FLAG_KEYS.has(item.key);
+        v2Content=canEdit&&!isLocked
+          ?`<div><select class="ros-story-sel" data-idx="${i}" style="width:100%;font-size:17px;padding:8px 10px;border-radius:6px;background:#fff;color:#111827;border:${problem?'2px solid #dc2626':'1px solid #d1dae8'}">
+              <option value="" ${!cnNow&&!item.noStory?'selected':''}>— Choose story —</option>
+              ${flagKey?`<option value="__none" ${!cnNow&&item.noStory?'selected':''}>Not about a story</option>`:''}
+              ${optHtml}${orphan}
+            </select>${problemHtml}</div>`
+          :`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'}">${esc(cNow?.storyName||(item.noStory?'Not about a story':'—'))}</span>${problemHtml}</div>`;
+      }
+    }
+    const contentCell=v2Content!==null?v2Content:item.type!=='fixed'&&item.type!=='break'
       ?`<div>${canEdit&&!isLocked
         ?`<input class="ros-content" data-idx="${i}" value="${esc(item.content||'')}" placeholder="${esc(item.placeholder||'Add content…')}" style="width:100%;background:transparent;border:none;border-bottom:2px solid ${ts.border};color:#111827;font-size:18px;padding:8px 2px;outline:none;font-family:inherit">`
         :`<span style="font-size:18px;color:${item.content?'#111827':'#9ca3af'};font-style:${item.content?'normal':'italic'}">${esc(item.content||'—')}</span>`}${csBadges?`<div style="margin-top:6px">${csBadges}</div>`:''}</div>`
       :'';
 
     // Duration (editable inline)
-    const durCell=canEdit&&!isLocked
+    // v2 rows: durations are never typed here — inserts come from the commission, fixed items are
+    // fixed, everything else is typed in WYSIWYG
+    const durCell=item.v2
+      ?`<span class="ros-dur-display" title="${item.type==='insert'?'From the commission (delivered, else commissioned)':item.type==='fixed'||item.type==='break'?'Fixed':'Typed in WYSIWYG'}" style="font-size:20px;font-family:monospace;color:${durSecs?'#111827':'#9ca3af'}">${item.duration||'—'}</span>${item.type!=='insert'&&item.type!=='fixed'&&item.type!=='break'?`<div style="font-size:11px;color:#9ca3af;margin-top:2px">set in WYSIWYG</div>`:''}`
+      :canEdit&&!isLocked
       ?`<input class="ros-dur" data-idx="${i}" value="${esc(item.duration||'')}" placeholder="0:00:00" style="width:120px;background:transparent;border:none;border-bottom:2px solid ${ts.border};color:#111827;font-size:20px;padding:8px 4px;outline:none;text-align:center;font-family:monospace">`
       :`<span class="ros-dur-display" style="font-size:20px;font-family:monospace;color:${durSecs?'#111827':'#9ca3af'}">${item.duration||'—'}</span>`;
 
-    return`<tr data-ros-idx="${i}" style="background:${ts.bg};border-bottom:3px solid ${ts.border}">
+    const _addHere=rosAddAt&&String(rosAddAt.ep)===String(epNum)&&rosAddAt.idx===i;
+    return`<tr data-ros-idx="${i}" style="background:${ts.bg};border-bottom:3px solid ${ts.border};${_addHere?`box-shadow:inset 0 ${rosAddAt.where==='above'?'5px':'-5px'} 0 #16a34a`:''}">
       <td style="padding:10px 8px;width:72px;text-align:center;vertical-align:middle">
         ${canEdit?`<div style="display:flex;flex-direction:column;align-items:center;gap:5px">
+          <button class="ros-addat" data-idx="${i}" title="Add the next item above or below this row" style="background:${_addHere?'#16a34a':'none'};border:1px solid ${_addHere?'#16a34a':'#86efac'};border-radius:4px;color:${_addHere?'#fff':'#16a34a'};cursor:pointer;font-size:16px;font-weight:900;line-height:1;padding:4px 8px">＋</button>
           <button class="ros-up" data-idx="${i}" style="background:none;border:1px solid #d1dae8;border-radius:4px;color:#9ca3af;cursor:pointer;font-size:15px;line-height:1;padding:5px 8px" onmouseover="this.style.color='#111827';this.style.borderColor='#0066CC'" onmouseout="this.style.color='#9ca3af';this.style.borderColor='#d1dae8'" ${i===0?'disabled':''}>▲</button>
           <button class="ros-dn" data-idx="${i}" style="background:none;border:1px solid #d1dae8;border-radius:4px;color:#9ca3af;cursor:pointer;font-size:15px;line-height:1;padding:5px 8px" onmouseover="this.style.color='#111827';this.style.borderColor='#0066CC'" onmouseout="this.style.color='#9ca3af';this.style.borderColor='#d1dae8'" ${i===items.length-1?'disabled':''}>▼</button>
           <button class="ros-del" data-idx="${i}" style="background:none;border:1px solid #d1dae8;border-radius:4px;color:#9ca3af;cursor:pointer;font-size:16px;line-height:1;padding:5px 8px" onmouseover="this.style.color='#dc2626';this.style.borderColor='#dc2626'" onmouseout="this.style.color='#9ca3af';this.style.borderColor='#d1dae8'">✕</button>
@@ -7773,7 +8142,7 @@ function renderRunOfShow(){
       </td>
       <td style="padding:18px 20px;vertical-align:middle;width:150px;text-align:center;white-space:normal">
         <div style="display:flex;flex-direction:column;gap:8px">
-          ${(canEdit||canEditScriptOnly||canEditDirectorNotes)?`<button class="ros-edit-btn btn" data-idx="${i}" style="font-size:13px;padding:8px 12px;border-color:#388bfd;color:#0066CC;width:100%;font-weight:700;letter-spacing:.3px;white-space:nowrap;box-sizing:border-box">✎ EDIT ITEM</button>`:''}
+          ${(canEdit||canEditScriptOnly||canEditDirectorNotes)&&!item.v2?`<button class="ros-edit-btn btn" data-idx="${i}" style="font-size:13px;padding:8px 12px;border-color:#388bfd;color:#0066CC;width:100%;font-weight:700;letter-spacing:.3px;white-space:nowrap;box-sizing:border-box">✎ EDIT ITEM</button>`:''}
           ${canEdit?`<button class="ros-finalise-btn btn" data-idx="${i}" style="font-size:13px;padding:8px 12px;width:100%;font-weight:700;letter-spacing:.3px;white-space:nowrap;box-sizing:border-box;${item.finalised?'border-color:#d1dae8;color:#6b7280':'border-color:#16a34a;color:#16a34a'}">${item.finalised?'↩ Un-finalise':'✓ FINALISE'}</button>`:''}
         </div>
       </td>
@@ -7781,9 +8150,10 @@ function renderRunOfShow(){
   }).join('');
 
   // Add Item dropdown options
-  const groups=[...new Set(ROS_ITEM_TYPES.map(t=>t.group))];
+  const _menuTypes=ROS_ITEM_TYPES.filter(t=>!t.hidden);
+  const groups=[...new Set(_menuTypes.map(t=>t.group))];
   const addOpts=groups.map(g=>{
-    const groupItems=ROS_ITEM_TYPES.filter(t=>t.group===g);
+    const groupItems=_menuTypes.filter(t=>t.group===g);
     return`<optgroup label="${g}">${groupItems.map(t=>`<option value="${t.key}">${t.label}</option>`).join('')}</optgroup>`;
   }).join('');
 
@@ -7804,12 +8174,15 @@ function renderRunOfShow(){
         ${isLockedScript?(()=>{const _lb=rosData[String(epNum)]?.rosLockedBy;const _la=rosData[String(epNum)]?.rosLockedAt;return`<div style="font-size:13px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:5px 12px;font-weight:800;letter-spacing:.3px">🔒 LOCKED FOR EDITING${_lb?` · ${esc(_lb)}`:''}${_la?` · ${esc(_la)}`:''}</div>`;})():''}
         <div style="margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <span style="font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace" id="ros-total">SCRIPT DURATION: ${rosSecsToStr(totalSecs)}</span>
-          <button class="btn" id="ros-edit-wysiwyg-btn" style="font-size:15px;padding:8px 20px;font-weight:800;border-color:#f472b6;color:#f472b6">✎ EDIT IN WYSIWYG</button>
+          ${canEdit&&rosNeedsLinkUp(items)?`<button class="btn" id="ros-linkup-btn" title="This script was built the old way — link its rows to the stories in Line-Ups" style="font-size:15px;padding:8px 18px;font-weight:800;border-color:#7c3aed;color:#7c3aed;background:#f5f3ff">🔗 Link to Line-Ups</button>`:''}
+          ${isSuperAdmin&&items.length?`<button class="btn ros-remove-script" data-ep="${epNum}" title="Clear this episode's script so it can be built again from scratch" style="font-size:14px;padding:8px 14px;font-weight:800;border-color:#dc2626;color:#dc2626">🗑 REMOVE SCRIPT</button>`:''}
+          ${isSuperAdmin&&rosData[String(epNum)]?.preLinkItems?`<button class="btn" id="ros-linkup-undo-btn" title="Put back the rows exactly as they were before the link-up${rosData[String(epNum)]?.preLinkAt?' ('+esc(rosData[String(epNum)].preLinkAt)+')':''}" style="font-size:14px;padding:8px 14px;font-weight:700;border-color:#9ca3af;color:#6b7280">↩ Undo link-up</button>`:''}
           ${canEdit?`<button class="btn primary" id="ros-save-btn" style="font-size:16px;padding:8px 24px;font-weight:800">💾 Save</button>`:''}
           ${isSuperAdmin?`<button class="btn" id="ros-lock-btn" style="font-size:15px;padding:8px 20px;font-weight:800;border-color:${isLockedScript?'#16a34a':'#dc2626'};color:${isLockedScript?'#16a34a':'#dc2626'}">${isLockedScript?'🔓 UNLOCK SCRIPT':'🔒 EXPORTED & LOCKED'}</button>`:''}
           <a href="studio-script-build-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
         </div>
       </div>
+      ${rosTabBarHtml('ros',epNum)}
       <!-- Table -->
       <div id="ros-scroll" style="flex:1;overflow-x:auto;overflow-y:auto">
         <table style="border-collapse:collapse;table-layout:fixed;width:100%;min-width:1300px">
@@ -7836,6 +8209,14 @@ function renderRunOfShow(){
           <option value="">— choose item —</option>
           ${addOpts}
         </select>
+        ${(()=>{const a=rosAddAt&&String(rosAddAt.ep)===String(epNum)&&items[rosAddAt.idx]?rosAddAt:null;
+          if(!a)return`<div style="font-size:13px;color:#6b7280;line-height:1.4">Adds at the end. To add somewhere else, click <b style="color:#16a34a">＋</b> on a row.</div>`;
+          const wb=(w,l)=>`<button class="btn ros-addat-where" data-where="${w}" style="flex:1;font-size:14px;padding:7px;font-weight:800;${a.where===w?'background:#16a34a;color:#fff;border-color:#16a34a':'color:#16a34a;border-color:#86efac'}">${l}</button>`;
+          return`<div style="background:#f0fdf4;border:2px solid #86efac;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;gap:6px">${wb('above','▲ Above')}${wb('below','▼ Below')}</div>
+            <div style="font-size:14px;font-weight:800;color:#111827;white-space:normal">${a.idx+1}. ${esc(items[a.idx].label||'')}</div>
+            <button class="btn" id="ros-addat-clear" style="font-size:13px;padding:5px;color:#6b7280">✕ Add at the end instead</button>
+          </div>`;})()}
         <button class="btn primary" id="ros-add-btn" style="width:100%;font-size:17px;padding:14px;font-weight:800">+ Add Item</button>
       </div>
       <div style="padding:14px 18px;border-top:1px solid #e8edf5;display:flex;flex-direction:column;gap:8px">
@@ -7843,7 +8224,64 @@ function renderRunOfShow(){
         ${[['#dbeafe','#1d4ed8','LIVE / LINK'],['#fef3c7','#b45309','INSERT'],['#ede9fe','#7c3aed','COLD START'],['#dcfce7','#15803d','UP NEXT'],['#f3f4f6','#6b7280','FIXED'],['#f3f4f6','#9ca3af','BREAK']].map(([bg,col,lbl])=>`<div style="background:${bg};border:1px solid ${col}55;border-radius:6px;padding:6px 14px;font-size:14px;font-weight:800;color:${col};letter-spacing:.8px;text-align:center">${lbl}</div>`).join('')}
       </div>
     </div>`:''}
+    ${rosLinkModal&&String(rosLinkModal.epNum)===String(epNum)?rosLinkModalHtml(items,epNum):''}
   </div>`;
+}
+// ── REMOVE SCRIPT (v3.10.442, Super Admin only) ── clears an episode's script so it can be rebuilt
+// from scratch. The removed rows are kept in the same document (removedItems) so they can be put back
+// while the episode is still empty.
+function rosRemoveScript(ep){
+  if(getEffectiveRole()!=='admin')return;
+  const d=rosData[String(ep)]||{};const n=(d.items||[]).length;if(!n)return;
+  const lbl=`EP ${String(ep).padStart(2,'0')}`;
+  const typed=prompt(`REMOVE the whole studio script for ${lbl}?\n\n${n} rows — script text, cameras, sound, durations and VT slugs — will be cleared so you can build it again from scratch. Line-Ups and commissions are not touched.\n\nType ${ep} to confirm:`);
+  if(typed===null)return;
+  if(String(typed).trim()!==String(ep)){showToast('Not removed — the episode number did not match',true);return;}
+  const who=currentUser?.displayName||currentUser?.email||'Unknown';
+  const when=new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const backup=JSON.parse(JSON.stringify(d.items));
+  rosData[String(ep)]={...d,items:[],removedItems:backup,removedAt:when,removedBy:who,preLinkItems:null,preLinkAt:null,preLinkBy:null,rosLocked:false,rosLockedBy:null,rosLockedAt:null};
+  if(String(rosAddAt?.ep)===String(ep))rosAddAt=null;
+  saveROS(Number(ep),{items:[],epNum:Number(ep),rosLocked:false,rosLockedBy:null,rosLockedAt:null}).then(ok=>{if(ok)showToast(`${lbl} script removed — ready to build from scratch`);});
+  render();
+}
+function rosRestoreScript(ep){
+  if(getEffectiveRole()!=='admin')return;
+  const d=rosData[String(ep)]||{};const back=d.removedItems;if(!back?.length)return;
+  if((d.items||[]).length){showToast('This episode already has a new script — restore is only possible while it is empty',true);return;}
+  if(!confirm(`Put back the EP ${String(ep).padStart(2,'0')} script removed ${d.removedAt||''} (${back.length} rows)?`))return;
+  rosData[String(ep)]={...d,items:back,removedItems:null,removedAt:null,removedBy:null};
+  saveROS(Number(ep),{items:back,epNum:Number(ep)}).then(ok=>{if(ok)showToast('Removed script put back ✓');});
+  render();
+}
+function rosLinkModalHtml(items,epNum){
+  const prop=rosLinkModal.proposal;
+  const lineup=getLineupOrderedComms(epNum);
+  const rows=items.map((it,i)=>{
+    const p=prop[i];if(!it||p.kind==='keep')return'';
+    const old=(it.slugs||(it.slug?[it.slug]:[])).filter(Boolean).join(', ')||'—';
+    let pick='<span style="color:#9ca3af">—</span>';
+    if(p.kind==='story'){
+      const cur=String(p.commNum||'');
+      pick=`<select class="ros-link-sel" data-idx="${i}" style="font-size:14px;padding:5px 8px;border-radius:5px;border:${cur||p.noStory?'1px solid #d1dae8':'2px solid #dc2626'};max-width:280px">
+        <option value="">— choose story —</option>
+        ${p.optional?`<option value="__none" ${p.noStory?'selected':''}>Not about a story</option>`:''}
+        ${lineup.map(c=>`<option value="${esc(String(c.commNum))}" ${cur===String(c.commNum)?'selected':''}>${esc(commSlug(c))} — ${esc(c.storyName||'')}</option>`).join('')}
+      </select>${p.guessed?' <span style="font-size:11px;color:#b45309;font-weight:700">GUESSED FROM LINE-UP ORDER</span>':''}${!cur&&!p.noStory&&!p.optional?' <span style="font-size:11px;color:#dc2626;font-weight:700">NOT FOUND IN LINE-UP</span>':''}`;
+    }
+    return`<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:7px 8px;color:#9ca3af;font-family:monospace">${i+1}.</td><td style="padding:7px 8px;font-weight:700;white-space:normal">${esc(it.label||'')}</td><td style="padding:7px 8px;font-family:monospace;font-size:12px;color:#b45309;white-space:normal">${esc(old)}</td><td style="padding:7px 8px;white-space:normal">${pick}</td></tr>`;
+  }).join('');
+  return`<div class="modal-overlay" id="ros-link-overlay"><div class="modal" style="width:min(1100px,96vw);max-height:92vh;display:flex;flex-direction:column">
+    <h3 style="margin:0 0 6px">🔗 Link this script to Line-Ups</h3>
+    <p style="margin:0 0 12px;color:#6b7280;font-size:14px">Each row below is linked to its story, so its slug, content and (for inserts) duration come from Line-Ups from now on. Check the stories — anything red needs a choice. Typed script, cameras, sound and transcripts stay exactly as they are. A copy of the current rows is kept so a Super Admin can undo this.</p>
+    <div style="flex:1;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px">
+      <table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:#f8fafc;text-align:left"><th style="padding:8px">#</th><th style="padding:8px">Item</th><th style="padding:8px">Old slug(s)</th><th style="padding:8px">Story</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px">
+      <button class="btn" id="ros-link-cancel">Cancel</button>
+      <button class="btn primary" id="ros-link-confirm" style="font-weight:800">Link up</button>
+    </div>
+  </div></div>`;
 }
 
 // Builds the right-click menu content for a WYSIWYG TESTING cell. `col` is
@@ -7861,7 +8299,8 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
   const _sep=()=>`<div style="border-top:1px solid #e5e7eb;margin:4px 0"></div>`;
   let html='';
   if(col==='production'){
-    const _blockLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title'};
+    const _blockLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title',note:'Note'};
+    const _srcOpt=(action,id,val,cur)=>`<div class="wys-menu-item" data-wys-menu-action="${action}" data-wys-menu-blockid2="${esc(id)}" data-wys-src="${esc(val)}" style="padding:7px 16px;font-size:13px;cursor:pointer;white-space:nowrap;${cur===val?'background:#eff6ff;font-weight:700;color:#0066CC':'color:#111827'}" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='${cur===val?'#eff6ff':'transparent'}'">${cur===val?'✓ ':''}${esc(val||'— to be allocated —')}</div>`;
     // Right-clicking directly on an existing block offers Edit/Delete for THAT block, and any
     // "+ Add X" picked from this same menu inserts immediately below it — a TV script needs new
     // content slotted in wherever the plan changes, not always appended to a fixed section.
@@ -7876,7 +8315,25 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
       if(_blockPos>=0&&_blockPos<_allBlocks.length-1)m+=_moveOpt('move-down',partBlockId,'⬇ Move Down');
       return m;
     };
-    if(partKind==='screen'||partKind==='cgen'||partKind==='storyTitle'){
+    if(partKind==='vt'){
+      const block=_allBlocks.find(b=>b.id===partBlockId);
+      const isCs=block&&block.auto==='cs';
+      if(isCs){
+        html+=_hdr('Story');
+        getLineupOrderedComms(epNum).forEach(c=>{
+          const on=String(block.commNum||'')===String(c.commNum);
+          html+=`<div class="wys-menu-item" data-wys-menu-action="set-cs-story" data-wys-menu-blockid2="${esc(partBlockId)}" data-wys-cn="${esc(String(c.commNum))}" style="padding:7px 16px;font-size:13px;cursor:pointer;white-space:nowrap;${on?'background:#f5f3ff;font-weight:700;color:#7c3aed':'color:#111827'}" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='${on?'#f5f3ff':'transparent'}'">${on?'✓ ':''}${esc(commSlug(c))} — ${esc(c.storyName||'')}</div>`;
+        });
+        html+=_sep();
+      }
+      html+=_hdr('Source');
+      (isCs?['BLUE','PURPLE']:['BLUE','PURPLE','A','B','C','D','']).forEach(v=>{html+=_srcOpt('set-vt-source',partBlockId,v,block?.source||'');});
+      html+=_sep();
+      if(block&&(!block.auto||isCs))html+=_deleteOpt(partBlockId,isCs?'🗑 Delete This Cold Start Clip':'🗑 Delete This Screen Slug');
+      else html+=`<div style="padding:4px 16px 8px;font-size:11px;color:#9ca3af;font-style:italic;white-space:nowrap">Follows the insert below — can't be deleted</div>`;
+      html+=_moveOpts();
+      html+=_sep();
+    } else if(partKind==='screen'||partKind==='cgen'||partKind==='storyTitle'||partKind==='note'){
       const lbl=_blockLabels[partKind];
       html+=_itemOpt('prod','✎ Edit This '+lbl,partBlockId);
       html+=_deleteOpt(partBlockId,'🗑 Delete This '+lbl);
@@ -7912,22 +8369,40 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
       }
       html+=_sep();
     } else if(partKind==='slug'){
+      const _srcNow=(item.slugSources||[])[Number(partBlockId)]||'';
+      html+=_hdr('Source');
+      ['A','B','C','D','BLUE','PURPLE',''].forEach(v=>{html+=_srcOpt('set-slug-source',partBlockId,v,_srcNow);});
+      html+=_sep();
       html+=`<div class="wys-menu-item" data-wys-menu-action="copy-slug-to-screen" data-wys-menu-idx2="${esc(partBlockId)}" style="padding:9px 16px;font-size:14px;cursor:pointer;color:#111827;white-space:nowrap" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='transparent'">📋 Copy to Screen Info</div>`;
       html+=`<div style="padding:2px 16px 8px;font-size:11px;color:#9ca3af;font-style:italic;white-space:normal;max-width:230px">Creates a new, separate Screen Info block with this slug's text — the slug itself (and its VT list export) is untouched.</div>`;
       html+=_sep();
     }
     if(afterId)html+=`<div style="padding:2px 16px 6px;font-size:11px;color:#9ca3af;font-style:italic;white-space:nowrap">↓ new items insert directly below</div>`;
-    html+=_addBlockOpt('screen','+ Add Screen Info',afterId);
+    if(item.v2&&item.key==='live_cs_dial'){
+      // COLD START 2 only: cold start clips on the screen, numbered on from the Cold Start Clips
+      html+=_hdr('Add Cold Start Clip');
+      const _cs=getLineupOrderedComms(epNum);
+      if(!_cs.length)html+=`<div style="padding:4px 16px 8px;font-size:12px;color:#9ca3af;font-style:italic;white-space:nowrap">No stories in this episode's Line-Up</div>`;
+      _cs.forEach(c=>{html+=`<div class="wys-menu-item" data-wys-menu-action="add-cs-clip" data-wys-cn="${esc(String(c.commNum))}"${afterId?` data-wys-menu-after="${esc(afterId)}"`:''} style="padding:7px 16px;font-size:13px;cursor:pointer;color:#7c3aed;font-weight:700;white-space:nowrap" onmouseover="this.style.background='#f5f3ff'" onmouseout="this.style.background='transparent'">+ ${esc(commSlug(c))} — ${esc(c.storyName||'')}</div>`;});
+      html+=_sep();
+    }
     html+=_addBlockOpt('cgen','+ Add CGEN',afterId);
-    html+=_addBlockOpt('storyTitle','+ Add Story Title',afterId);
-    html+=_sep();
+    html+=_addBlockOpt('screen','+ Add Screen Info',afterId);
+    html+=_addBlockOpt('vt-bluelogo','+ Add Screen: PURPLE - CB_BLUE_LOGO',afterId);
     html+=_addBlockOpt('cam-manual','+ Add Camera Shot',afterId);
+    html+=_addBlockOpt('note','+ Add Note',afterId);
   } else if(col==='sound'){
     const cur=rosResolveSound(item);
     const _sndOpt=(group,val)=>{
       const active=cur[group]===val;
       return`<div class="wys-menu-item" data-wys-sound-group="${group}" data-wys-sound-value="${esc(val)}" style="padding:7px 16px;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;${active?'background:#eff6ff;font-weight:700;color:#0066CC':'color:#111827'}" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='${active?'#eff6ff':'transparent'}'"><span style="width:14px;display:inline-block">${active?'✓':''}</span>${esc(val||'— None —')}</div>`;
     };
+    if(['coldstart','upnext'].includes(item.type)){
+      const _tg=(flag,label)=>`<div class="wys-menu-item" data-wys-menu-action="toggle-flag" data-wys-flag="${flag}" style="padding:7px 16px;font-size:13px;cursor:pointer;white-space:nowrap;${item[flag]?'background:#f5f3ff;font-weight:700;color:#7c3aed':'color:#111827'}" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='${item[flag]?'#f5f3ff':'transparent'}'">${item[flag]?'☑':'☐'} ${label}</div>`;
+      html+=_hdr('Audio Options');
+      html+=_tg('upsound','UPSOUND')+_tg('voiceOver','VOICE OVER');
+      html+=_sep();
+    }
     html+=_hdr('Clip Jockey');
     html+=_sndOpt('clipJockey','');
     html+=SOUND_CLIP_JOCKEY_OPTS.map(o=>_sndOpt('clipJockey',o)).join('');
@@ -7945,6 +8420,22 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
       html+=`<div class="wys-menu-item" data-wys-menu-action="accept-script-change" style="padding:9px 16px;font-size:14px;cursor:pointer;color:#16a34a;font-weight:700;white-space:nowrap" onmouseover="this.style.background='#f0fdf4'" onmouseout="this.style.background='transparent'">✓ Accept Change</div>`;
       html+=_sep();
     }
+    const _tagMode=rosParaTagMode(item);
+    if(partKind==='para'&&_tagMode){
+      const pIdx=Number(partBlockId);
+      const cur=(item.paraTags||[])[pIdx]||null;
+      const _tagOpt=(attrs,label,on)=>`<div class="wys-menu-item" data-wys-menu-action="set-para-tag" data-wys-para="${pIdx}" ${attrs} style="padding:7px 16px;font-size:13px;cursor:pointer;white-space:nowrap;${on?'background:#f5f3ff;font-weight:700;color:#7c3aed':'color:#111827'}" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='${on?'#f5f3ff':'transparent'}'">${on?'✓ ':''}${esc(label)}</div>`;
+      html+=_hdr('This paragraph belongs to');
+      if(_tagMode==='clip'){
+        const clips=(item.prodBlocks||[]).filter(b=>b.kind==='vt'&&b.auto==='cs');
+        if(!clips.length)html+=`<div style="padding:4px 16px 8px;font-size:12px;color:#9ca3af;font-style:italic;white-space:nowrap">Add a Cold Start Clip in the Production column first</div>`;
+        clips.forEach(b=>{html+=_tagOpt(`data-wys-tag-clip="${esc(b.id)}"`,b.slug||'CS clip',!!cur&&cur.clip===b.id);});
+      } else {
+        getLineupOrderedComms(epNum).forEach(c=>{html+=_tagOpt(`data-wys-tag-cn="${esc(String(c.commNum))}"`,commSlug(c)+' — '+(c.storyName||''),!!cur&&String(cur.commNum||'')===String(c.commNum));});
+      }
+      html+=_tagOpt('data-wys-tag-none="1"','No label (stays put if a story moves)',!cur);
+      html+=_sep();
+    }
     if(canScript){
       html+=_itemOpt('position',item.position?'✎ Edit Position':'+ Add Position');
       html+=_itemOpt('script',item.script?'✎ Edit Script':'+ Add Script Block');
@@ -7953,6 +8444,8 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
     } else {
       html+=`<div style="padding:9px 16px;font-size:13px;color:#9ca3af;font-style:italic;white-space:nowrap">No editable content for this item type</div>`;
     }
+  } else if(col==='duration'){
+    html+=_itemOpt('duration',item.duration?'✎ Edit Duration':'+ Add Duration');
   } else if(col==='item'){
     // Page break toggle — available to anyone who can edit (reaching this menu at all already
     // required rosCanEditAny()). A real print page break has to apply to the whole item's row,
@@ -8027,20 +8520,29 @@ function rosWysBuildRow(item,i,epNum){
   // user right-clicked, not always at the end of that field's own section.
   let _prod='';
   const _addSep=()=>{if(_prod)_prod+=_p('&nbsp;');};
-  const _labelFor={screen:'SCREEN:',cgen:'CGEN:',storyTitle:'STORY TITLE:'};
-  const _placeholderFor={screen:'Screen info…',cgen:'CGEN…',storyTitle:'Story title…'};
+  const _labelFor={screen:'SCREEN:',cgen:'CGEN:',storyTitle:'STORY TITLE:',note:'NOTE:'};
+  const _placeholderFor={screen:'Screen info…',cgen:'CGEN…',storyTitle:'Story title…',note:'Note…'};
   let _slugsPlaced=!slugCell;
   _prodBlocksList.forEach(b=>{
-    if(!_slugsPlaced&&b.kind!=='screen'){_addSep();_prod+=slugCell;_slugsPlaced=true;}
+    if(!_slugsPlaced&&b.kind!=='screen'&&b.kind!=='vt'){_addSep();_prod+=slugCell;_slugsPlaced=true;}
     _addSep();
-    if(b.kind==='screen'||b.kind==='cgen'||b.kind==='storyTitle'){
+    if(b.kind==='vt'){
+      // Screen slug (FRAME_, CB_BLUE_LOGO, Cold Start 2 clip) — on the VT list; source via right-click
+      _prod+=`<div class="wys-block" data-wys-part="vt" data-wys-part-blockid="${esc(b.id)}">${_pSm('<u><b>SCREEN:</b></u>')}${b.slug?_pSm(`<span style="background:#39FF14;font-weight:bold">${escHtml(rosVtText(b))}</span>`):_pSm('<span style="color:#dc2626;font-style:italic">FRAME — no insert below this link</span>')}</div>`;
+    } else if(b.kind==='cgen'&&_isEditing('prod',b.id)){
+      const _ln=String(b.text||'').split('\n');
+      _prod+=`<div data-wys-editor data-epnum="${esc(epNum)}" data-idx="${i}" data-field="prod" data-camidx="${esc(b.id)}" style="margin:2px 0;display:flex;flex-direction:column;gap:4px">
+          <input class="wys-cgen-l1" value="${esc(_ln[0]||'')}" placeholder="CGEN line 1 (e.g. name)" style="width:100%;font-family:Arial,sans-serif;font-size:12px;font-weight:700;padding:4px;border:2px solid #0066CC;border-radius:3px;box-sizing:border-box">
+          <input class="wys-cgen-l2" value="${esc(_ln.slice(1).join(' ')||'')}" placeholder="Line 2 — optional (e.g. title)" style="width:100%;font-family:Arial,sans-serif;font-size:12px;padding:4px;border:2px solid #0066CC;border-radius:3px;box-sizing:border-box">
+        </div>`;
+    } else if(b.kind==='screen'||b.kind==='cgen'||b.kind==='storyTitle'||b.kind==='note'){
       if(_isEditing('prod',b.id)){
         _prod+=`<div data-wys-editor data-epnum="${esc(epNum)}" data-idx="${i}" data-field="prod" data-camidx="${esc(b.id)}" style="margin:2px 0">
           <textarea class="wys-inline-ta" style="width:100%;min-height:44px;font-family:Arial,sans-serif;font-size:12px;padding:4px;border:2px solid #0066CC;border-radius:3px;box-sizing:border-box;resize:vertical" placeholder="${esc(_placeholderFor[b.kind])}">${escHtml(b.text||'')}</textarea>
         </div>`;
       } else {
-        const _valHtml=b.fromSlugIdx!==undefined?`<span style="background:#39FF14;font-weight:bold">${escHtml(b.text)}</span>`:escHtml(b.text);
-        _prod+=`<div class="wys-block" data-wys-part="${b.kind}" data-wys-part-blockid="${esc(b.id)}">${_pSm(`<u><b>${_labelFor[b.kind]}</b></u>`)}${_pSm(_valHtml)}</div>`;
+        const _valHtml=b.fromSlugIdx!==undefined?_pSm(`<span style="background:#39FF14;font-weight:bold">${escHtml(b.text)}</span>`):String(b.text||'').split('\n').map(l=>_pSm(escHtml(l)||'&nbsp;')).join('');
+        _prod+=`<div class="wys-block" data-wys-part="${b.kind}" data-wys-part-blockid="${esc(b.id)}">${_pSm(`<u><b>${_labelFor[b.kind]}</b></u>`)}${_valHtml}</div>`;
       }
     } else if(b.kind==='cam-auto'){
       const liveIdx=rosFindAutoCamIndex(item.script,b.designation,b.occurrence);
@@ -8123,19 +8625,42 @@ function rosWysBuildRow(item,i,epNum){
     if(_canScript&&item.script){
       _scriptHtml+=_p('&nbsp;');
       const _sc=rosScriptIsBlue(item)?'#'+ROS_BLUE:'#000';
-      item.script.split('\n').forEach(line=>{
+      const _lineHtml=line=>{
         const tr=line.trim();
-        if(/^[^:]+:\s+CAM\s*\S.*\s*$/i.test(tr)||/^[^:]+:\s*$/.test(tr)){
-          _scriptHtml+=_p(`<u><b>${escHtml(tr)}</b></u>`,'color:'+_sc);
-        } else {
-          _scriptHtml+=_p(escHtml(line)||'&nbsp;','font-weight:normal;color:'+_sc);
-        }
-      });
+        if(/^[^:]+:\s+CAM\s*\S.*\s*$/i.test(tr)||/^[^:]+:\s*$/.test(tr))return _p(`<u><b>${escHtml(tr)}</b></u>`,'color:'+_sc);
+        return _p(escHtml(line)||'&nbsp;','font-weight:normal;color:'+_sc);
+      };
+      const _tagMode=rosParaTagMode(item);
+      if(_tagMode){
+        // Paragraphs (runs of non-empty lines) are individually right-clickable to set what they
+        // belong to; the label is screen-only and never prints.
+        let pIdx=-1,open=false;
+        item.script.split('\n').forEach(line=>{
+          if(line.trim()){
+            if(!open){
+              pIdx++;open=true;
+              const tag=(item.paraTags||[])[pIdx]||null;
+              const tt=rosParaTagText(item,tag);
+              _scriptHtml+=`<div class="wys-block" data-wys-part="para" data-wys-part-blockid="${pIdx}" style="position:relative">`+(tt?`<div style="font-family:Arial,sans-serif;font-size:8pt;font-weight:bold;color:#7c3aed;margin:2px 0" title="Belongs to — not printed">▸ ${escHtml(tt)}</div>`:(_tagMode==='clip'?`<div style="font-family:Arial,sans-serif;font-size:8pt;color:#c4b5fd;margin:2px 0" title="Right-click to label this paragraph — not printed">▸ no label</div>`:''));
+            }
+            _scriptHtml+=_lineHtml(line);
+          } else {
+            if(open){_scriptHtml+='</div>';open=false;}
+            _scriptHtml+=_lineHtml(line);
+          }
+        });
+        if(open)_scriptHtml+='</div>';
+      } else {
+        item.script.split('\n').forEach(line=>{_scriptHtml+=_lineHtml(line);});
+      }
       _scriptHtml+=_p('&nbsp;');
     }
     desc=`<div class="wys-block" data-wys-part="description">${_descBody}${_scriptHtml}</div>`;
   }
 
+  // Durations typed here (v3.10.441): LIVE items, Up Nexts, Cold Start Clips. Inserts come from the
+  // commission; fixed items and breaks stay fixed.
+  const _durEditable=['live','upnext','coldstart'].includes(item.type);
   const _isSuperAdmin=getEffectiveRole()==='admin';
   const _pageBreakDivider=item.pageBreakBefore?`<tr><td colspan="5" style="padding:2px 0;background:#eff6ff;border-top:2px dashed #0066CC;border-bottom:2px dashed #0066CC;text-align:center;font-family:Arial,sans-serif;font-size:9pt;color:#0066CC;font-weight:700;letter-spacing:.5px">✂ PAGE BREAK</td></tr>`:'';
   const _wrap='white-space:normal;overflow-wrap:break-word;word-wrap:break-word;';
@@ -8144,7 +8669,7 @@ function rosWysBuildRow(item,i,epNum){
     <td data-wys-col="production" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:27%;${_wrap}cursor:context-menu;${_rowBg}">${_br}${_prod}</td>
     <td data-wys-col="sound" style="font-family:Arial,sans-serif;font-size:11pt;font-weight:bold;padding:3px 4px;border:1px solid #000;vertical-align:top;width:11%;${_wrap}cursor:context-menu;${_rowBg}">${_br}${_sndHtml}</td>
     <td data-wys-col="description" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:47%;${_wrap}cursor:context-menu;${_rowBg}">${_br}${desc}</td>
-    <td align="center" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:8%;${_wrap}${_rowBg}">${_br}${_p(escHtml(_durMmSs(item.duration)),'font-family:monospace;text-align:center')}</td>
+    <td align="center" ${_durEditable?'data-wys-col="duration" ':''}style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:8%;${_wrap}${_durEditable?'cursor:context-menu;':''}${_rowBg}">${_br}${_isEditing('duration')?`<div data-wys-editor data-epnum="${esc(epNum)}" data-idx="${i}" data-field="duration"><input class="wys-inline-ta wys-dur-inp" value="${esc(_durMmSs(item.duration))}" placeholder="mm:ss" style="width:100%;font-family:monospace;font-size:12px;padding:4px;border:2px solid #0066CC;border-radius:3px;box-sizing:border-box;text-align:center"></div>`:_p(escHtml(_durMmSs(item.duration))||(_durEditable?'<span style="color:#dc2626">—</span>':''),'font-family:monospace;text-align:center')}</td>
   </tr>`;
 }
 
@@ -8162,7 +8687,7 @@ function renderRunOfShowWysiwyg(){
   const epDate=resolveDate(epNum);
   const epLabel=`S${currentSeason} EP ${String(epNum).padStart(2,'0')}`;
   const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'No date set';
-  const items=(rosData[String(epNum)]?.items)||[];
+  const items=(rosData[String(epNum)]?.items)||[];rosRenumberInsertLabels(items,epNum);
 
   const bodyRows=items.length?items.map((item,i)=>rosWysBuildRow(item,i,epNum)).join('')
     :`<tr><td colspan="5" style="padding:60px;text-align:center;color:#9ca3af;font-size:16px;font-family:Arial,sans-serif">No items yet — add items from the classic Studio Script Build tab, then come back here to edit.</td></tr>`;
@@ -8196,14 +8721,10 @@ function renderRunOfShowWysiwyg(){
         <button class="btn" id="roswys-zoom-in" title="Bigger" style="font-size:15px;padding:6px 12px;border:none">A+</button>
       </div>
       <div style="margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-        <button class="btn" id="ros-exit-wysiwyg-btn" style="font-size:15px;padding:8px 16px">◀ ROS VIEW</button>
-        <button class="btn" id="ros-export-pdf-btn" style="font-size:15px;padding:8px 20px;font-weight:700;border-color:#16a34a;color:#16a34a">⬇ ROS PDF</button>
-        <button class="btn" id="ros-export-word-btn" style="font-size:15px;padding:8px 20px;font-weight:700;border-color:#388bfd;color:#0066CC">⬇ Studio Script (Word)</button>
-        <button class="btn" id="ros-export-vt-btn" style="font-size:15px;padding:8px 20px;font-weight:700;border-color:#b45309;color:#b45309">⬇ VT List</button>
-        <button class="btn" id="ros-export-autocue-btn" style="font-size:15px;padding:8px 20px;font-weight:700;border-color:#22d3ee;color:#0891b2">⬇ Autocue (TXT)</button>
         ${canEdit?`<button class="btn primary" id="ros-save-btn" style="font-size:16px;padding:8px 24px;font-weight:800">💾 Save</button>`:''}
       </div>
     </div>
+    ${rosTabBarHtml('wys',epNum)}
     <div style="padding:8px 24px;background:#fdf4ff;border-bottom:1px solid #f3e8ff;font-size:13px;color:#7c3aed;flex-shrink:0">💡 Right-click inside the Production, Sound, or Description columns to add or edit content — no popup, everything happens right here.</div>
     <div id="roswys-scroll" style="flex:1;overflow-y:auto;background:#dfe4ea;padding:32px 0">
       <div style="max-width:900px;margin:0 auto;background:#fff;box-shadow:0 2px 16px rgba(0,0,0,.15);padding:32px 28px;font-family:Arial,sans-serif;zoom:${_zoom}%">
@@ -8224,6 +8745,64 @@ function renderRunOfShowWysiwyg(){
       </div>
     </div>
     ${_menuHtml}
+  </div>`;
+}
+
+// ── Studio Script Build tabs (v3.10.441): Run of Show | WYSIWYG | Export Functions ──
+function rosTabBarHtml(active,epNum){
+  const t=(id,key,label,sub)=>{const on=active===key;return`<button class="ros-view-tab" id="${id}" style="font-size:15px;font-weight:800;padding:10px 22px;border:none;border-bottom:3px solid ${on?'#7c3aed':'transparent'};background:${on?'#fff':'transparent'};color:${on?'#7c3aed':'#6b7280'};cursor:pointer;border-radius:6px 6px 0 0;letter-spacing:.3px">${label}<span style="display:block;font-size:11px;font-weight:600;color:#9ca3af;letter-spacing:0">${sub}</span></button>`;};
+  const n=rosExportIssues(epNum).length;
+  return`<div style="display:flex;gap:4px;padding:6px 24px 0;background:#f1f5f9;border-bottom:1px solid #e2e8f0;flex-shrink:0">
+    ${t('ros-tab-ros','ros','RUN OF SHOW','Build the structure')}
+    ${t('ros-tab-wys','wys','WYSIWYG','Script, cameras, sound, durations')}
+    ${t('ros-tab-exp','exp',`EXPORT FUNCTIONS${n?` <span style="background:#fee2e2;color:#dc2626;border-radius:10px;padding:1px 8px;font-size:12px;margin-left:4px">${n}</span>`:''}`,'ROS, VT List, Script, Autocue')}
+  </div>`;
+}
+// Things worth fixing before printing: v2 rows needing a story, missing durations, sources still to allocate
+function rosExportIssues(epNum){
+  const items=(rosData[String(epNum)]?.items)||[];
+  const out=[];
+  items.forEach((it,i)=>{
+    const lbl=`${i+1}. ${it.label||''}`;
+    const prob=rosRowProblem(items,i,epNum);
+    if(prob)out.push({lbl,msg:prob});
+    if(['live','upnext','coldstart'].includes(it.type)&&!rosDurToSecs(it.duration))out.push({lbl,msg:'No duration yet (WYSIWYG)'});
+    if(it.v2)rosItemVtList(it).forEach(v=>{if(!v.source)out.push({lbl,msg:`${v.slug}: source still to be allocated`});});
+    if(it.v2&&Array.isArray(it.prodBlocks))it.prodBlocks.forEach(b=>{if(b.kind==='vt'&&b.auto==='cs'&&!rosFindComm(b.commNum))out.push({lbl,msg:`${b.slug||'Cold Start 2 clip'}: choose its story`});});
+  });
+  return out;
+}
+function renderRosExports(){
+  const epNum=rosCurrentEp;
+  const items=(rosData[String(epNum)]?.items)||[];rosRenumberInsertLabels(items,epNum);
+  const epDate=resolveDate(epNum);
+  const epLabel=`S${currentSeason} EP ${String(epNum).padStart(2,'0')}`;
+  const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'No date set';
+  const issues=rosExportIssues(epNum);
+  const card=(id,icon,title,desc,col)=>`<button class="btn" id="${id}" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:20px 22px;border:2px solid ${col};border-radius:10px;background:#fff;cursor:pointer;min-height:120px">
+      <span style="font-size:18px;font-weight:900;color:${col}">${icon} ${title}</span>
+      <span style="font-size:14px;color:#6b7280;font-weight:500;white-space:normal">${desc}</span>
+    </button>`;
+  return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+    <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;gap:16px;flex-shrink:0;flex-wrap:wrap">
+      <button class="btn" id="ros-pick-ep-btn" style="font-size:15px;padding:8px 16px">◀ Episodes</button>
+      <div><span style="font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace">${epLabel}</span><span style="font-size:16px;color:#6b7280;margin-left:14px">${epDateFmt}</span></div>
+      <span style="margin-left:auto;font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace">SCRIPT DURATION: ${rosSecsToStr(items.reduce((s,it)=>s+rosDurToSecs(it.duration),0))}</span>
+    </div>
+    ${rosTabBarHtml('exp',epNum)}
+    <div style="flex:1;overflow-y:auto;padding:28px 32px">
+      <div style="max-width:980px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-bottom:28px">
+          ${card('ros-export-pdf-btn','⬇','ROS (PDF)','Running order with item and episode durations.','#16a34a')}
+          ${card('ros-export-word-btn','⬇','Studio Script (Word)','The full studio script for the crew.','#0066CC')}
+          ${card('ros-export-vt-btn','⬇','VT List','Every slug with its source, in running order.','#b45309')}
+          ${card('ros-export-autocue-btn','⬇','Autocue (TXT)','Presenter copy for the autocue.','#0891b2')}
+        </div>
+        <div style="font-size:16px;font-weight:900;color:#111827;margin-bottom:10px">Before you export ${issues.length?`<span style="color:#dc2626">— ${issues.length} thing${issues.length===1?'':'s'} to check</span>`:'<span style="color:#16a34a">— all clear ✓</span>'}</div>
+        ${issues.length?`<div style="background:#fff;border:1px solid #fecaca;border-radius:8px;overflow:hidden">${issues.map(x=>`<div style="display:flex;gap:16px;padding:9px 14px;border-bottom:1px solid #fef2f2;font-size:14px"><span style="min-width:260px;font-weight:700;color:#111827">${esc(x.lbl)}</span><span style="color:#b91c1c">${esc(x.msg)}</span></div>`).join('')}</div>`:''}
+        <div style="font-size:13px;color:#9ca3af;margin-top:10px">This is a reminder only — exports always work.</div>
+      </div>
+    </div>
   </div>`;
 }
 
@@ -10061,6 +10640,13 @@ function renderLineups(epNums){
     const epType=epTypeOf(ep);
     const epAlloc=allocMinsForEp(ep);
     const totColor=tot<=0?'#9ca3af':isRepeatContent(ep)?'#475569':(tot>epAlloc?'#dc2626':'#16a34a');
+    // A broadcast episode is read-only unless a Super Admin has unlocked it for this session
+    const unlocked=past&&role==='admin'&&luPastUnlocked.has(String(ep));
+    const rowEdit=canEdit&&(!past||unlocked);
+    // Slugs in this episode (for INS_n preview + duplicate warning)
+    const insRows=items.filter(i=>!i.liveStudio&&i.commNum);
+    const slugOf=cn=>commSlug(getCommGlobal(cn));
+    const slugCount={};insRows.forEach(i=>{const s=slugOf(i.commNum);if(s)slugCount[s]=(slugCount[s]||0)+1;});
 
     let itemsHtml='';
     items.forEach((item,idx)=>{
@@ -10071,8 +10657,30 @@ function renderLineups(epNums){
         const c=getCommData(item.commNum);
         const dur=durForComm(c);
         const isDelivered=c&&!!c.deliveredDuration;
+        // Slug: confirmed (c.scriptSlug) or suggested
+        const cAll=getCommGlobal(item.commNum);
+        const slug=commSlug(cAll);
+        const confirmed=!!cleanSlug(cAll?.scriptSlug);
+        const insNo=insRows.findIndex(i=>String(i.commNum)===String(item.commNum))+1;
+        const dupSlug=slug&&slugCount[slug]>1;
+        const slugTip=confirmed?'Script slug — used for INS_, CS_, UNV_, UNU_ and FRAME_ in the Studio Script Build':'Suggested slug — change it, or click ✓ to confirm it';
+        const slugHtml=`<span style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+          ${rowEdit&&cAll
+            ?`<input class="lu-slug" data-ep="${ep}" data-commnum="${esc(String(item.commNum))}" value="${esc(slug)}" title="${esc(slugTip)}" placeholder="SLUG" maxlength="24" style="width:130px;font-family:monospace;font-size:14px;font-weight:800;text-transform:uppercase;padding:5px 8px;border-radius:5px;background:#fff;color:${confirmed?'#b45309':'#9ca3af'};font-style:${confirmed?'normal':'italic'};border:${dupSlug?'2px solid #dc2626':confirmed?'1px solid #fcd34d':'1px dashed #d1d5db'}">
+              ${!confirmed&&slug?`<button class="lu-slug-ok" data-commnum="${esc(String(item.commNum))}" title="Confirm this slug" style="background:#f0fdf4;border:1px solid #86efac;color:#16a34a;border-radius:4px;font-size:13px;font-weight:800;padding:3px 7px;cursor:pointer">✓</button>`:''}`
+            :`<span title="${esc(slugTip)}" style="font-family:monospace;font-size:14px;font-weight:800;color:${confirmed?'#b45309':'#9ca3af'};font-style:${confirmed?'normal':'italic'}">${esc(slug||'—')}</span>`}
+          <span title="How this story's insert slug will read in the Studio Script Build" style="font-family:monospace;font-size:12px;color:#6b7280;min-width:92px">${slug&&insNo?esc(`INS_${insNo}_${slug}`):''}</span>
+          ${dupSlug?`<span style="font-size:11px;font-weight:800;color:#dc2626">⚠ SAME SLUG TWICE</span>`:''}
+          ${!confirmed&&slug?`<span style="font-size:10px;font-weight:800;color:#9ca3af;letter-spacing:.5px">SUGGESTED</span>`:''}
+        </span>`;
+        // Story is in this Line-Up but allocated to a different episode (and isn't a repeat airing here)
+        const elsewhere=cAll&&!isRepeatAiring(cAll,ep)&&String(cAll.broadcastEpisode||'')!==String(ep);
+        const elsewhereHtml=elsewhere?`<div style="flex-basis:100%;display:flex;align-items:center;gap:10px;margin-top:4px;padding:6px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:5px">
+          <span style="font-size:13px;font-weight:800;color:#b91c1c">⚠ ${cAll.broadcastEpisode?`This story is allocated to EP ${esc(String(cAll.broadcastEpisode))}`:'This story is not allocated to any episode'} — not to EP ${esc(String(ep))}.</span>
+          ${rowEdit?`<button class="lu-claim" data-ep="${ep}" data-commnum="${esc(String(item.commNum))}" style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:4px;border:1px solid #b91c1c;background:#fff;color:#b91c1c;cursor:pointer">Allocate to EP ${esc(String(ep))}</button>`:''}
+        </div>`:'';
         itemsHtml+=`<div style="${rowBg};padding:14px 18px;border-radius:6px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          ${canEdit&&!past?`<div style="display:flex;flex-direction:column;gap:1px;align-items:center;flex-shrink:0">
+          ${rowEdit?`<div style="display:flex;flex-direction:column;gap:1px;align-items:center;flex-shrink:0">
             <button class="lu-move-up" data-ep="${ep}" data-idx="${idx}" ${idx===0?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===0?'default':'pointer'};font-size:11px;line-height:1;border-radius:3px 3px 0 0;padding:0;opacity:${idx===0?'.3':'1'}" title="Move up">▲</button>
             <button class="lu-move-dn" data-ep="${ep}" data-idx="${idx}" ${idx===items.length-1?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===items.length-1?'default':'pointer'};font-size:11px;line-height:1;border-radius:0 0 3px 3px;padding:0;opacity:${idx===items.length-1?'.3':'1'}" title="Move down">▼</button>
           </div>`:`<span style="color:#e3b341;font-weight:700;font-size:13px;width:20px;text-align:center;flex-shrink:0">${idx+1}</span>`}
@@ -10081,7 +10689,9 @@ function renderLineups(epNums){
           <span style="font-size:13px;color:#6b7280;min-width:70px">${esc(c?.presenterVO||'')}</span>
           <span style="font-size:13px;color:#6b7280;min-width:70px">${esc(c?.producer||'')}</span>
           <span style="font-size:13px;font-family:monospace;color:${isDelivered?'#16a34a':'#6b7280'};min-width:50px;text-align:right" title="${isDelivered?'Delivered':'Commissioned'}">${decToMmSs(toDecimalMins(dur))}${isDelivered?' ✓':''}</span>
-          ${canEdit&&!past?`<button class="lu-remove-item" data-ep="${ep}" data-idx="${idx}" data-commnum="${item.commNum||''}" style="background:none;border:none;color:#9ca3af;cursor:pointer;font-size:16px;line-height:1">✕</button>`:''}
+          ${slugHtml}
+          ${rowEdit?`<button class="lu-remove-item" data-ep="${ep}" data-idx="${idx}" data-commnum="${item.commNum||''}" style="background:none;border:none;color:#9ca3af;cursor:pointer;font-size:16px;line-height:1">✕</button>`:''}
+          ${elsewhereHtml}
         </div>`;
       }
     });
@@ -10120,11 +10730,23 @@ function renderLineups(epNums){
         </div>
       </div>
       <div style="padding:16px 22px">
+        ${past&&role==='admin'?`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:13px;color:${unlocked?'#b91c1c':'#6b7280'}">${unlocked?'<b>Broadcast episode unlocked for editing.</b>':'Broadcast episode — read-only.'}
+          <button class="lu-unlock-past" data-ep="${ep}" title="${unlocked?'Lock this broadcast episode again':'Super Admin only: unlock this broadcast episode to change its Line-Up (until you lock it or reload)'}" style="font-size:12px;font-weight:800;padding:3px 10px;border-radius:4px;cursor:pointer;${unlocked?'background:#fff;color:#b91c1c;border:1px solid #b91c1c':'background:#fff;color:#6b7280;border:1px solid #d1d5db'}">${unlocked?'🔓 UNLOCKED — click to lock':'🔒 Unlock to edit'}</button>
+        </div>`:''}
         ${itemsHtml||`<div style="font-size:16px;color:#9ca3af;font-style:italic;padding:8px 0">No content added yet.</div>`}
-        ${canEdit&&!past?`<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
+        ${rowEdit?`<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center">
           <select class="lu-add-comm" data-ep="${ep}" style="flex:1;min-width:220px;background:#f9fafb;border:1px solid #d1dae8;color:#111827;padding:8px 12px;border-radius:5px;font-size:15px">
             <option value="">+ Add commission…</option>
-            ${availableComms.map(c=>`<option value="${esc(String(c.commNum))}">${esc(String(c.commNum))} | ${esc(c.storyName)}${c.onHold?' [ON HOLD]':''}${c.prevSeason?' [PREV SEASON]':''} (${decToMmSs(toDecimalMins(durForComm(c)))})${isRepeatContent(ep)&&c.broadcastEpisode&&String(c.broadcastEpisode)!==String(ep)?' — repeat from EP '+esc(String(c.broadcastEpisode)):''}</option>`).join('')}
+            ${(()=>{
+              const opt=c=>`<option value="${esc(String(c.commNum))}">${esc(String(c.commNum))} | ${esc(c.storyName)}${c.onHold?' [ON HOLD]':''}${c.prevSeason?' [PREV SEASON]':''} (${decToMmSs(toDecimalMins(durForComm(c)))})${isRepeatContent(ep)&&c.broadcastEpisode&&String(c.broadcastEpisode)!==String(ep)?' — repeat from EP '+esc(String(c.broadcastEpisode)):(!isRepeatContent(ep)&&c.broadcastEpisode&&String(c.broadcastEpisode)!==String(ep)?' — now in EP '+esc(String(c.broadcastEpisode)):'')}</option>`;
+              if(isRepeatContent(ep))return availableComms.map(opt).join('');
+              // Line-Ups allocates the episode: group by where the story sits now
+              const here=availableComms.filter(c=>String(c.broadcastEpisode||'')===String(ep));
+              const none=availableComms.filter(c=>!c.broadcastEpisode);
+              const other=availableComms.filter(c=>c.broadcastEpisode&&String(c.broadcastEpisode)!==String(ep));
+              const grp=(lbl,arr)=>arr.length?`<optgroup label="${esc(lbl)}">${arr.map(opt).join('')}</optgroup>`:'';
+              return grp('Not allocated yet',none)+grp('Allocated to EP '+ep+' (not in this Line-Up)',here)+grp('In another episode — adding moves it here',other);
+            })()}
           </select>
         </div>`:''}
       </div></div>
@@ -10433,10 +11055,6 @@ function renderModals(epNums,nextEp){
       const _role=getEffectiveRole();
       const _canAdmin=_role==='admin'||_role==='deputyadmin';
       const _epNums2=getEpNums();
-      const _nextEp2=((_epNums2.length?Math.max(..._epNums2):0)+1);
-      const _epOpts=_epNums2.map(n=>`<option value="${n}"${_c.broadcastEpisode==n?' selected':''}>Ep ${n}</option>`).join('');
-      // Editorial (v3.10.391) may move a story between existing episodes, but not create a new episode
-      const _nextOpt=_canAdmin&&!_epNums2.includes(_nextEp2)?`<option value="${_nextEp2}">+ Ep ${_nextEp2}</option>`:'';
       // Crew inputs (admin/deputyadmin/operations)
       const _canCrew=_canAdmin||_role==='operations';
       function _ci(id,field,ph,color){
@@ -10458,7 +11076,6 @@ function renderModals(epNums,nextEp){
       const _paidDisabled=!canEdit(_role,'approvedForPayment')||_c.isInHouse;
       const _paidChecked=!!_c.approvedForPayment;
       const _insertDisabled=!_canAdmin;
-      const _epDisabled=!(_canAdmin||_role==='editorial');
       // Repeat airings — Repeat Content episodes this story also airs in (plus any already linked)
       const _rptLinked=commRepeatEps(_c);
       const _rptEps=[...new Set([..._epNums2.filter(n=>isRepeatContent(n)).map(String),..._rptLinked])]
@@ -10545,11 +11162,8 @@ function renderModals(epNums,nextEp){
               </div>
               <div style="display:flex;flex-direction:column;gap:5px">
                 <div style="font-size:13px;color:#6b7280;font-weight:600">Episode Allocation</div>
-                <select id="cem-episode" ${_epDisabled?'disabled':''} style="background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#e3b341;font-size:17px;padding:10px 12px;outline:none;font-family:inherit;cursor:${_epDisabled?'default':'pointer'}${_epDisabled?';opacity:.45':''}">
-                  <option value="">— None —</option>
-                  ${_epOpts}
-                  ${_nextOpt}
-                </select>
+                <div id="cem-episode-ro" title="Set in Line-Ups: adding a story to an episode's Line-Up allocates it there" style="background:#f3f4f6;border:1px solid #d1dae8;border-radius:6px;color:${_c.broadcastEpisode?'#b45309':'#9ca3af'};font-size:17px;font-weight:700;padding:10px 12px;min-width:110px">${_c.broadcastEpisode?'Ep '+esc(String(_c.broadcastEpisode)):'— None —'}</div>
+                <div style="font-size:12px;color:#6b7280">Set in Line-Ups</div>
               </div>
             </div>
           </div>
@@ -11266,11 +11880,7 @@ function bindApp(){
     // Payment
     if(canEdit(role,'approvedForPayment')&&!c.isInHouse){const el=document.getElementById('cem-paid');if(el)updateComm(id,'approvedForPayment',el.checked);}
     if(role==='admin'||role==='deputyadmin'){const el=document.getElementById('cem-insert-cost');if(el)updateComm(id,'totalInsertCost',el.value.trim());}
-    if(role==='admin'||role==='deputyadmin'){const el=document.getElementById('cem-episode');if(el)assignEpisode(id,el.value);}
-    else if(role==='editorial'){ // existing episodes only (or none)
-      const el=document.getElementById('cem-episode');
-      if(el&&el.value!==String(c.broadcastEpisode||'')&&(el.value===''||getEpNums().includes(Number(el.value))))assignEpisode(id,el.value);
-    }
+    // Episode allocation is read-only here (v3.10.440) — it is set by adding the story in Line-Ups
     if(role==='admin'){const el=document.getElementById('cem-prev-season');if(el&&el.checked!==!!c.prevSeason)updateComm(id,'prevSeason',el.checked);}
     // Repeat airings
     if(role==='admin'||role==='deputyadmin'){
@@ -13267,16 +13877,19 @@ document.addEventListener('change',function luChangeHandler(e){
     const ep=e.target.dataset.ep;
     const cn=e.target.value;
     if(!cn||!ep)return;
+    const ac=comms.find(c=>String(c.commNum)===String(cn)&&!c.decommissioned);
+    // Normal episode: Line-Ups allocates the story here — ask first if it sits in another episode
+    if(!isRepeatContent(ep)&&ac&&!luConfirmMove(ac,ep)){e.target.value='';return;}
     if(!lineups[ep])lineups[ep]={director:'',presenter1:'',presenter2:'',items:[]};
     if(!lineups[ep].items)lineups[ep].items=[];
     lineups[ep].items.push({commNum:String(cn),liveStudio:false});
     if(lineups[ep].excluded)lineups[ep].excluded=lineups[ep].excluded.filter(x=>String(x)!==String(cn));
     // Repeat Content episode: link the story as a repeat airing (it keeps its original episode)
     if(isRepeatContent(ep)){
-      const rc=comms.find(c=>String(c.commNum)===String(cn)&&!c.decommissioned);
-      if(rc&&String(rc.broadcastEpisode||'')!==String(ep)){setCommRepeatEp(rc,ep,true);showToast(`${cn} added to EP ${ep} as a repeat`);}
+      if(ac&&String(ac.broadcastEpisode||'')!==String(ep)){setCommRepeatEp(ac,ep,true);showToast(`${cn} added to EP ${ep} as a repeat`);}
     }
     saveLineup(ep,lineups[ep]);
+    if(!isRepeatContent(ep)&&ac){const was=String(ac.broadcastEpisode||'');luMoveCommToEp(ac,ep);if(was&&was!==String(ep))showToast(`${ac.storyName||cn} moved from EP ${was} to EP ${ep}`);}
     luFlushFields();render();
   }
 });
@@ -13370,8 +13983,13 @@ document.addEventListener('click',function luClickHandler(e){
     if(!lineups[ep])lineups[ep]={director:'',presenter1:'',presenter2:'',items:[],excluded:[]};
     if(!lineups[ep].items)lineups[ep].items=[];
     if(commNum){
+      const rc0=comms.find(c=>String(c.commNum)===String(commNum));
+      const unalloc=rc0&&!isRepeatContent(ep)&&String(rc0.broadcastEpisode||'')===String(ep);
+      if(unalloc&&!confirm(`Remove "${rc0.storyName||commNum}" from EP ${ep}?\n\nIt will no longer be allocated to any episode.`))return;
       // Remove by commNum — works regardless of array index
       lineups[ep].items=lineups[ep].items.filter(i=>String(i.commNum||'')!==String(commNum));
+      // Line-Ups owns allocation: taking a story out of its own episode un-allocates it
+      if(unalloc)updateComm(rc0.id,'broadcastEpisode','');
       // Add to excluded so auto-merge doesn't re-add it
       lineups[ep].excluded=lineups[ep].excluded||[];
       if(!lineups[ep].excluded.includes(String(commNum)))
@@ -13385,6 +14003,52 @@ document.addEventListener('click',function luClickHandler(e){
     }
     saveLineup(ep,lineups[ep]);luFlushFields();render();return;
   }
+});
+// Line-Ups: Super Admin unlock of a broadcast episode, "Allocate here" fix-up, slug confirm
+document.addEventListener('click',function luAllocHandler(e){
+  const ub=e.target.closest('.lu-unlock-past');
+  if(ub){
+    if(getEffectiveRole()!=='admin')return;
+    const ep=String(ub.dataset.ep);
+    if(luPastUnlocked.has(ep))luPastUnlocked.delete(ep);
+    else{
+      if(!confirm(`EP ${ep} has already been broadcast.\n\nUnlock its Line-Up for editing? Changes also update the Episode Register, paid minutes and the ticker.`))return;
+      luPastUnlocked.add(ep);luCollapsed.delete(ep);
+    }
+    render();return;
+  }
+  const cb=e.target.closest('.lu-claim');
+  if(cb){
+    if(!luCanEdit())return;
+    const ep=String(cb.dataset.ep);
+    const c=comms.find(x=>String(x.commNum)===String(cb.dataset.commnum)&&!x.decommissioned);
+    if(!c||!luConfirmMove(c,ep))return;
+    luMoveCommToEp(c,ep);showToast(`${c.storyName||c.commNum} allocated to EP ${ep}`);
+    luFlushFields();render();return;
+  }
+  const ok=e.target.closest('.lu-slug-ok');
+  if(ok){
+    if(!luCanEdit())return;
+    const c=comms.find(x=>String(x.commNum)===String(ok.dataset.commnum));
+    if(!c)return;
+    const inp=ok.parentElement?.querySelector('.lu-slug');
+    const v=cleanSlug(inp?inp.value:commSlug(c));
+    if(v)updateComm(c.id,'scriptSlug',v);
+    render();return;
+  }
+});
+document.addEventListener('keydown',function luSlugKey(e){
+  if(e.target.classList?.contains('lu-slug')&&e.key==='Enter'){e.preventDefault();e.target.blur();}
+});
+document.addEventListener('change',function luSlugChange(e){
+  if(!e.target.classList?.contains('lu-slug'))return;
+  if(!luCanEdit())return;
+  const c=comms.find(x=>String(x.commNum)===String(e.target.dataset.commnum));
+  if(!c)return;
+  const v=cleanSlug(e.target.value);
+  // Cleared box = go back to the suggestion
+  if(v!==cleanSlug(c.scriptSlug))updateComm(c.id,'scriptSlug',v);
+  render();
 });
 // Helper for global handler (can't call inner renderLineups functions from outside)
 function getCommGlobal(cn){return comms.find(c=>String(c.commNum)===String(cn))||null;}
@@ -13900,7 +14564,7 @@ function rosFlushDomToItems(items){
   const _sTA=document.getElementById('ros-script-ta');
   if(_sTA&&rosScriptModal?.epNum===rosCurrentEp){
     const si=rosScriptModal.itemIdx;
-    if(items[si]!==undefined)items[si].script=_sTA.value;
+    if(items[si]!==undefined)rosSetScript(items[si],_sTA.value);
   }
 }
 function rosFlushAndSave(items){
@@ -13916,6 +14580,7 @@ function rosFlushAndSave(items){
 // additionally get the actual dialogue, with camera info shown next to the presenter's name
 // whenever the cue line embeds it directly (e.g. "GOVAN: CAM 3 JIB").
 function rosBuildAutocueText(epNum,items){
+  rosApplyAuto(items,epNum);
   const epDate=resolveDate(epNum);
   const epLabel=`S${currentSeason} EP ${String(epNum).padStart(2,'0')}`;
   const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{day:'2-digit',month:'long',year:'numeric'}):'';
@@ -13943,7 +14608,7 @@ function rosBuildAutocueText(epNum,items){
 function rosExportAutocue(){
   if(!rosCurrentEp)return;
   const epNum=rosCurrentEp;
-  const items=(rosData[String(epNum)]?.items)||[];
+  const items=(rosData[String(epNum)]?.items)||[];rosApplyAuto(items,epNum);
   if(!items.length){showToast('No items to export',true);return;}
   const text=rosBuildAutocueText(epNum,items);
   const blob=new Blob([text],{type:'text/plain;charset=utf-8'});
@@ -13963,7 +14628,7 @@ function rosExportVTList(){
   const epDate=resolveDate(epNum);
   const epLabel=`S${currentSeason} EP ${String(epNum).padStart(2,'0')}`;
   const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'';
-  const items=(rosData[String(epNum)]?.items)||[];
+  const items=(rosData[String(epNum)]?.items)||[];rosApplyAuto(items,epNum);
   if(!items.length){showToast('No items to export',true);return;}
 
   // Flush unsaved DOM values
@@ -13975,11 +14640,11 @@ function rosExportVTList(){
   // Build rows — one row per slug per item; skip items with no slugs
   let rows='';
   items.forEach((item,itemIdx)=>{
-    const slugs=(item.slugs||(item.slug?[item.slug]:[])).filter(Boolean);
-    if(!slugs.length)return;
-    const sources=item.slugSources||[];
-    slugs.forEach((slug,si)=>{
-      const src=sources[si]||'';
+    // Own slugs + Screen-slug blocks (FRAME_, CB_BLUE_LOGO, Cold Start 2 clips)
+    const vts=rosItemVtList(item);
+    if(!vts.length)return;
+    vts.forEach(({slug,source})=>{
+      const src=source||'';
       const num=String(itemIdx+1);
       rows+=`<tr>
         <td style="padding:5px 6px;font-size:9.5pt;font-weight:700;text-align:center;border-right:1px solid #ccc">${esc(num)}</td>
@@ -14104,9 +14769,11 @@ function rosBuildWordRow(item,i,highlightIdx=-1){
   const _addSep=()=>{if(_prod)_prod+=_p('&nbsp;');};
   let _slugsPlaced=!slugCell;
   _prodBlocksList.forEach(b=>{
-    if(!_slugsPlaced&&b.kind!=='screen'){_addSep();_prod+=slugCell;_slugsPlaced=true;}
-    if(b.kind==='screen'){_addSep();_prod+=_pSm('<u><b>SCREEN:</b></u>');_prod+=_pSm(b.fromSlugIdx!==undefined?`<span style="background:#39FF14;font-weight:bold">${escHtml(b.text)}</span>`:escHtml(b.text));}
-    else if(b.kind==='cgen'){_addSep();_prod+=_pSm('<u><b>CGEN:</b></u>');_prod+=_pSm(escHtml(b.text));}
+    if(!_slugsPlaced&&b.kind!=='screen'&&b.kind!=='vt'){_addSep();_prod+=slugCell;_slugsPlaced=true;}
+    if(b.kind==='vt'){if(!b.slug)return;_addSep();_prod+=_pSm('<u><b>SCREEN:</b></u>');_prod+=_pSm(`<span style="background:#39FF14;font-weight:bold">${escHtml(rosVtText(b))}</span>`);}
+    else if(b.kind==='note'){_addSep();_prod+=_pSm('<u><b>NOTE:</b></u>');String(b.text||'').split('\n').forEach(l=>{_prod+=_pSm(escHtml(l)||'&nbsp;');});}
+    else if(b.kind==='screen'){_addSep();_prod+=_pSm('<u><b>SCREEN:</b></u>');_prod+=_pSm(b.fromSlugIdx!==undefined?`<span style="background:#39FF14;font-weight:bold">${escHtml(b.text)}</span>`:escHtml(b.text));}
+    else if(b.kind==='cgen'){_addSep();_prod+=_pSm('<u><b>CGEN:</b></u>');String(b.text||'').split('\n').forEach(l=>{_prod+=_pSm(escHtml(l)||'&nbsp;');});}
     else if(b.kind==='storyTitle'){_addSep();_prod+=_pSm('<u><b>STORY TITLE:</b></u>');_prod+=_pSm(escHtml(b.text));}
     else if(b.kind==='cam-auto'){
       _addSep();_prod+=_pSm(`<u><b>${escHtml(b.designation)}</b></u>`);
@@ -14163,6 +14830,7 @@ function rosBuildWordRow(item,i,highlightIdx=-1){
 }
 
 function buildRosWordHtml(ep,items,highlightIdx=-1){
+  rosApplyAuto(items,ep);
   const epDate=resolveDate(ep);
   const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{day:'2-digit',month:'long',year:'numeric'}):'';
   const epLabel=`S${currentSeason} EP ${String(ep).padStart(2,'0')}`;
@@ -14268,11 +14936,11 @@ function updateRosEditPreview(){
 function rosExportWord(preview=false){
   const ep=rosCurrentEp;
   if(!ep)return;
-  const items=(rosData[String(ep)]?.items)||[];
+  const items=(rosData[String(ep)]?.items)||[];rosApplyAuto(items,ep);
   if(!items.length){showToast('No items to export',true);return;}
   const _sTA=document.getElementById('ros-script-ta');
   if(_sTA&&rosScriptModal?.epNum===ep&&items[rosScriptModal.itemIdx]!==undefined){
-    items[rosScriptModal.itemIdx].script=_sTA.value;
+    rosSetScript(items[rosScriptModal.itemIdx],_sTA.value);
   }
   const html=buildRosWordHtml(ep,items);
   if(preview){
@@ -14287,6 +14955,7 @@ function rosExportWord(preview=false){
 }
 
 async function rosExportDocx(ep,items){
+  rosApplyAuto(items,ep);
   try{
     if(!window.docx){
       await new Promise((res,rej)=>{
@@ -14375,14 +15044,19 @@ async function rosExportDocx(ep,items){
       const _addSep=()=>{if(prodParas.length)prodParas.push(emptyPara());};
       let _slugsPlaced=!_slugParas.length;
       const _placeSlugs=()=>{if(_slugParas.length){_addSep();prodParas.push(..._slugParas);_slugsPlaced=true;}};
-      const _prodLabels={screen:'SCREEN:',cgen:'CGEN:',storyTitle:'STORY TITLE:'};
+      const _prodLabels={screen:'SCREEN:',cgen:'CGEN:',storyTitle:'STORY TITLE:',note:'NOTE:'};
       _prodBlocksList.forEach(b=>{
-        if(!_slugsPlaced&&b.kind!=='screen')_placeSlugs();
-        if(b.kind==='screen'||b.kind==='cgen'||b.kind==='storyTitle'){
+        if(!_slugsPlaced&&b.kind!=='screen'&&b.kind!=='vt')_placeSlugs();
+        if(b.kind==='vt'){
+          if(!b.slug)return;
+          _addSep();
+          prodParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:'SCREEN:',bold:true,underline:{type:UnderlineType.SINGLE},font:FONT,size:SZ_SM,color:'000000'})]}));
+          prodParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:rosVtText(b),bold:true,font:FONT,size:SZ_SM,shading:{type:ShadingType.CLEAR,color:'auto',fill:'39FF14'}})]}));
+        } else if(b.kind==='screen'||b.kind==='cgen'||b.kind==='storyTitle'||b.kind==='note'){
           _addSep();
           prodParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:_prodLabels[b.kind],bold:true,underline:{type:UnderlineType.SINGLE},font:FONT,size:SZ_SM,color:'000000'})]}));
           if(b.fromSlugIdx!==undefined)prodParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:b.text,bold:true,font:FONT,size:SZ_SM,shading:{type:ShadingType.CLEAR,color:'auto',fill:'39FF14'}})]}));
-          else prodParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:b.text,font:FONT,size:SZ_SM,color:'000000'})]}));
+          else String(b.text||'').split('\n').forEach(l=>prodParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:l,font:FONT,size:SZ_SM,color:'000000'})]})));
         } else if(b.kind==='cam-auto'){
           const liveIdx=rosFindAutoCamIndex(item.script,b.designation,b.occurrence);
           const d=liveIdx>=0?((item.cameraDescs||[])[liveIdx]||''):'';
@@ -14495,7 +15169,7 @@ function rosExportPDF(){
   const epDate=resolveDate(epNum);
   const epLabel=`S${currentSeason} EP ${String(epNum).padStart(2,'0')}`;
   const epDateFmt=epDate?new Date(epDate+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'';
-  const items=(rosData[String(epNum)]?.items)||[];
+  const items=(rosData[String(epNum)]?.items)||[];rosApplyAuto(items,epNum);
 
   // Flush any unsaved DOM values
   const _sm={};document.querySelectorAll('.ros-slug').forEach(inp=>{const i=Number(inp.dataset.idx),si=Number(inp.dataset.sidx||0);if(!_sm[i])_sm[i]=[];_sm[i][si]=inp.value.trim();});Object.entries(_sm).forEach(([i,sl])=>{if(items[i]!==undefined){items[i].slugs=sl;items[i].slug=sl[0]||'';}});
@@ -14594,6 +15268,55 @@ function rosRecalc(){
   const totalEl=document.getElementById('ros-total');
   if(totalEl)totalEl.textContent='Total: '+rosSecsToStr(total);
 }
+document.addEventListener('change',function rosLinkSelHandler(e){
+  if(!e.target.classList?.contains('ros-link-sel')||!rosLinkModal)return;
+  const p=rosLinkModal.proposal[Number(e.target.dataset.idx)];if(!p)return;
+  const v=e.target.value;
+  if(v==='__none'){p.commNum=null;p.noStory=true;}else{p.commNum=v||null;p.noStory=false;}
+  p.guessed=false;render();
+});
+document.addEventListener('click',function rosLinkHandler(e){
+  if(e.target.id==='ros-linkup-btn'){
+    const items=rosGetCurrentItems();rosFlushDomToItems(items);
+    rosLinkModal={epNum:rosCurrentEp,proposal:rosLinkUpProposal(items,rosCurrentEp)};render();return;
+  }
+  if(e.target.id==='ros-link-cancel'||e.target.id==='ros-link-overlay'){rosLinkModal=null;render();return;}
+  if(e.target.id==='ros-link-confirm'&&rosLinkModal){
+    const ep=rosLinkModal.epNum;
+    const items=rosGetCurrentItems();
+    const linked=rosApplyLinkUp(items,ep,rosLinkModal.proposal);
+    rosRenumberInsertLabels(linked,ep);
+    const who=currentUser?.displayName||currentUser?.email||'Unknown';
+    rosData[String(ep)]={...(rosData[String(ep)]||{}),preLinkItems:JSON.parse(JSON.stringify(items)),preLinkBy:who,preLinkAt:new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})};
+    rosData[String(ep)].items=linked;
+    rosLinkModal=null;
+    saveROS(Number(ep),{items:linked,epNum:Number(ep)}).then(ok=>{if(ok)showToast('Script linked to Line-Ups ✓');});
+    render();return;
+  }
+  if(e.target.id==='ros-linkup-undo-btn'){
+    if(getEffectiveRole()!=='admin')return;
+    const ep=rosCurrentEp;const back=rosData[String(ep)]?.preLinkItems;if(!back)return;
+    if(!confirm('Undo the link-up? The rows go back exactly as they were before it — any changes made to these rows since then are lost.'))return;
+    rosData[String(ep)].preLinkItems=null;rosData[String(ep)].items=back;
+    saveROS(Number(ep),{items:back,epNum:Number(ep)}).then(ok=>{if(ok)showToast('Link-up undone');});
+    render();return;
+  }
+});
+document.addEventListener('change',function rosStorySelHandler(e){
+  if(!e.target.classList?.contains('ros-story-sel'))return;
+  if(!rosCurrentEp)return;
+  const idx=Number(e.target.dataset.idx);
+  const items=rosGetCurrentItems();
+  rosFlushDomToItems(items);
+  const it=items[idx];if(!it)return;
+  const v=e.target.value;
+  if(v==='__none'){it.commNum=null;it.noStory=true;}
+  else if(v){it.commNum=String(v);it.noStory=false;}
+  else{it.commNum=null;it.noStory=false;}
+  rosRenumberInsertLabels(items,rosCurrentEp);
+  rosData[String(rosCurrentEp)].items=items;
+  render();
+});
 document.addEventListener('change',function rosEditSoundHandler(e){
   // Only one sound source at a time — picking one slot always clears the other.
   if(e.target.id==='ros-edit-sound-cj'&&e.target.value){
@@ -14632,11 +15355,13 @@ document.addEventListener('click',function rosHandler(e){
     }
     rosData[String(rosCurrentEp)].items=items;render();return;
   }
-  if(e.target.id==='ros-export-vt-btn'){rosExportVTList();return;}
-  if(e.target.id==='ros-preview-word-btn'){rosExportWord(true);return;}
-  if(e.target.id==='ros-export-word-btn'){rosExportWord();return;}
-  if(e.target.id==='ros-export-autocue-btn'){rosExportAutocue();return;}
-  if(e.target.id==='ros-export-pdf-btn'){rosExportPDF();return;}
+  {const _eb=e.target.closest('#ros-export-vt-btn,#ros-preview-word-btn,#ros-export-word-btn,#ros-export-autocue-btn,#ros-export-pdf-btn');
+  if(_eb){const id=_eb.id;
+    if(id==='ros-export-vt-btn'){rosExportVTList();return;}
+    if(id==='ros-preview-word-btn'){rosExportWord(true);return;}
+    if(id==='ros-export-word-btn'){rosExportWord();return;}
+    if(id==='ros-export-autocue-btn'){rosExportAutocue();return;}
+    if(id==='ros-export-pdf-btn'){rosExportPDF();return;}}}
   // Script modal — open
   const scriptBtn=e.target.closest('.ros-script-btn');
   if(scriptBtn){
@@ -14653,7 +15378,7 @@ document.addEventListener('click',function rosHandler(e){
       const {epNum,itemIdx}=rosScriptModal;
       const items=(rosData[String(epNum)]?.items)||[];
       if(items[itemIdx]!==undefined){
-        items[itemIdx].script=ta.value;
+        rosSetScript(items[itemIdx],ta.value);
         rosData[String(epNum)].items=items;
         saveROS(epNum,{items,epNum});
         showToast('Script saved ✓');
@@ -14714,11 +15439,82 @@ document.addEventListener('click',function rosHandler(e){
       if(it){
         if(!Array.isArray(it.prodBlocks))it.prodBlocks=rosResolveProdBlocks(it,{includeAutoCam:false});
         const newId='new-'+Date.now()+Math.random().toString(36).slice(2,6);
-        const newBlock=kind==='cam-manual'?{id:newId,kind:'cam-manual',designation:'',desc:''}:{id:newId,kind,text:''};
+        const isVt=kind==='vt-bluelogo';
+        const newBlock=kind==='cam-manual'?{id:newId,kind:'cam-manual',designation:'',desc:''}
+          :isVt?{id:newId,kind:'vt',slug:'CB_BLUE_LOGO',source:'PURPLE'}
+          :{id:newId,kind,text:''};
         const afterPos=afterId?it.prodBlocks.findIndex(b=>b.id===afterId):-1;
         if(afterPos>=0)it.prodBlocks.splice(afterPos+1,0,newBlock);
+        else if(isVt){ // screen slugs sit at the top, after any other screen slugs
+          let k=0;while(k<it.prodBlocks.length&&it.prodBlocks[k].kind==='vt')k++;
+          it.prodBlocks.splice(k,0,newBlock);
+        }
         else it.prodBlocks.push(newBlock);
-        rosWysEdit={epNum,itemIdx,field:'prod',camIdx:newId};
+        if(isVt){rosLogWysEdit(it,'Screen Slug');rosData[String(epNum)].items=items;saveROS(Number(epNum),{items,epNum:Number(epNum)});}
+        else rosWysEdit={epNum,itemIdx,field:'prod',camIdx:newId};
+      }
+      rosWysMenu=null;
+      render();
+      return;
+    }
+    // v3.10.441: COLD START 2 clips and paragraph labels
+    if(actionOpt&&['add-cs-clip','set-cs-story','set-para-tag'].includes(actionOpt.dataset.wysMenuAction)){
+      const act=actionOpt.dataset.wysMenuAction;
+      const{epNum,itemIdx}=rosWysMenu;
+      const items=(rosData[String(epNum)]?.items)||[];
+      const it=items[itemIdx];
+      if(it){
+        if(!Array.isArray(it.prodBlocks))it.prodBlocks=rosResolveProdBlocks(it,{includeAutoCam:false});
+        if(act==='add-cs-clip'){
+          const nb={id:'cs-'+Date.now()+Math.random().toString(36).slice(2,6),kind:'vt',auto:'cs',commNum:String(actionOpt.dataset.wysCn),source:'BLUE',slug:''};
+          const afterId=actionOpt.dataset.wysMenuAfter;
+          const ap=afterId?it.prodBlocks.findIndex(b=>b.id===afterId):-1;
+          if(ap>=0)it.prodBlocks.splice(ap+1,0,nb);
+          else{let k=0;while(k<it.prodBlocks.length&&it.prodBlocks[k].kind==='vt')k++;it.prodBlocks.splice(k,0,nb);}
+          rosLogWysEdit(it,'Cold Start Clip');
+        } else if(act==='set-cs-story'){
+          const b=it.prodBlocks.find(x=>x.id===actionOpt.dataset.wysMenuBlockid2);
+          if(b){b.commNum=String(actionOpt.dataset.wysCn);rosLogWysEdit(it,'Cold Start Clip');}
+        } else {
+          const pIdx=Number(actionOpt.dataset.wysPara);
+          const n=rosScriptParas(it.script).length;
+          const tags=Array.isArray(it.paraTags)?[...it.paraTags]:[];
+          while(tags.length<n)tags.push(null);
+          tags[pIdx]=actionOpt.dataset.wysTagClip?{clip:actionOpt.dataset.wysTagClip}:actionOpt.dataset.wysTagCn?{commNum:String(actionOpt.dataset.wysTagCn)}:null;
+          it.paraTags=tags.slice(0,n);
+          rosLogWysEdit(it,'Paragraph Label');
+        }
+        rosRenumberInsertLabels(items,epNum);
+        rosData[String(epNum)].items=items;
+        saveROS(Number(epNum),{items,epNum:Number(epNum)}).then(ok=>{if(ok)showToast('Saved');});
+      }
+      rosWysMenu=null;
+      render();
+      return;
+    }
+    // v3.10.441: sources for slugs / screen slugs, and UPSOUND / VOICE OVER flags
+    if(actionOpt&&['set-vt-source','set-slug-source','toggle-flag'].includes(actionOpt.dataset.wysMenuAction)){
+      const act=actionOpt.dataset.wysMenuAction;
+      const{epNum,itemIdx}=rosWysMenu;
+      const items=(rosData[String(epNum)]?.items)||[];
+      const it=items[itemIdx];
+      if(it){
+        if(act==='set-vt-source'){
+          if(!Array.isArray(it.prodBlocks))it.prodBlocks=rosResolveProdBlocks(it,{includeAutoCam:false});
+          const b=it.prodBlocks.find(x=>x.id===actionOpt.dataset.wysMenuBlockid2);
+          if(b){b.source=actionOpt.dataset.wysSrc||'';rosLogWysEdit(it,'Screen Slug Source');}
+        } else if(act==='set-slug-source'){
+          const si=Number(actionOpt.dataset.wysMenuBlockid2);
+          if(!Array.isArray(it.slugSources))it.slugSources=[];
+          while(it.slugSources.length<si)it.slugSources.push('');
+          it.slugSources[si]=actionOpt.dataset.wysSrc||'';
+          rosLogWysEdit(it,'Slug Source');
+        } else {
+          const f=actionOpt.dataset.wysFlag;
+          if(f==='upsound'||f==='voiceOver'){it[f]=!it[f];rosLogWysEdit(it,f==='upsound'?'Upsound':'Voice Over');}
+        }
+        rosData[String(epNum)].items=items;
+        saveROS(Number(epNum),{items,epNum:Number(epNum)}).then(ok=>{if(ok)showToast('Saved');});
       }
       rosWysMenu=null;
       render();
@@ -14794,7 +15590,7 @@ document.addEventListener('click',function rosHandler(e){
         if(!Array.isArray(it.prodBlocks))it.prodBlocks=rosResolveProdBlocks(it,{includeAutoCam:false});
         const pos=it.prodBlocks.findIndex(b=>b.id===blockId);
         if(pos>=0){
-          const _delLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title','cam-auto':'Camera Shot','cam-manual':'Camera Shot'};
+          const _delLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title',note:'Note',vt:'Screen Slug','cam-auto':'Camera Shot','cam-manual':'Camera Shot'};
           rosLogWysEdit(it,'Deleted: '+(_delLabels[it.prodBlocks[pos].kind]||'item'));
           it.prodBlocks.splice(pos,1);
         }
@@ -14991,11 +15787,21 @@ document.addEventListener('click',function rosHandler(e){
     render();
     return;
   }
-  if(e.target.id==='ros-pick-ep-btn'){rosEpModal=true;rosCurrentEp=null;rosWysActive=false;render();return;}
+  if(e.target.id==='ros-pick-ep-btn'){rosEpModal=true;rosCurrentEp=null;rosWysActive=false;rosExportActive=false;rosAddAt=null;render();return;}
+  {const rm=e.target.closest('.ros-remove-script');if(rm){e.stopPropagation();rosRemoveScript(Number(rm.dataset.ep));return;}}
+  {const rs=e.target.closest('.ros-restore-script');if(rs){e.stopPropagation();rosRestoreScript(Number(rs.dataset.ep));return;}}
+  {const ab=e.target.closest('.ros-addat');if(ab){const i=Number(ab.dataset.idx);const its=rosGetCurrentItems();rosFlushDomToItems(its);
+    rosAddAt=(rosAddAt&&rosAddAt.idx===i&&String(rosAddAt.ep)===String(rosCurrentEp))?null:{ep:rosCurrentEp,idx:i,where:'below'};render();return;}}
+  {const aw=e.target.closest('.ros-addat-where');if(aw&&rosAddAt){const its=rosGetCurrentItems();rosFlushDomToItems(its);rosAddAt={...rosAddAt,where:aw.dataset.where};render();return;}}
+  if(e.target.id==='ros-addat-clear'){const its=rosGetCurrentItems();rosFlushDomToItems(its);rosAddAt=null;render();return;}
   const pick=e.target.closest('.ros-ep-pick');
   if(pick){rosCurrentEp=Number(pick.dataset.ep);rosEpModal=false;render();return;}
-  if(e.target.id==='ros-edit-wysiwyg-btn'){rosWysActive=true;render();return;}
-  if(e.target.id==='ros-exit-wysiwyg-btn'){rosWysActive=false;render();return;}
+  if(e.target.id==='ros-edit-wysiwyg-btn'){rosWysActive=true;rosExportActive=false;render();return;}
+  if(e.target.id==='ros-exit-wysiwyg-btn'){rosWysActive=false;rosExportActive=false;render();return;}
+  {const vt=e.target.closest('.ros-view-tab');if(vt){
+    // Run of Show keeps unsaved typing in memory when switching (same as before); WYSIWYG saves per edit
+    if(!rosWysActive&&!rosExportActive&&rosCurrentEp){const its=rosGetCurrentItems();rosFlushDomToItems(its);}
+    rosWysActive=vt.id==='ros-tab-wys';rosExportActive=vt.id==='ros-tab-exp';rosWysMenu=null;rosWysEdit=null;render();return;}}
   // Save
   if(e.target.id==='ros-save-btn'){
     if(!rosCurrentEp)return;
@@ -15038,9 +15844,14 @@ document.addEventListener('click',function rosHandler(e){
     const item=rosNewItem(key);
     // Flush current DOM values before adding
     const items=rosGetCurrentItems();
+    const _a=rosAddAt&&String(rosAddAt.ep)===String(rosCurrentEp)&&items[rosAddAt.idx]?rosAddAt:null;
+    const pos=_a?(_a.where==='above'?_a.idx:_a.idx+1):items.length;
+    if(item.v2){const dc=rosDefaultStoryFor(key,key==='insert'?items:items.slice(0,pos),rosCurrentEp);if(dc)item.commNum=String(dc);}
     document.querySelectorAll('.ros-content').forEach(inp=>{const idx=Number(inp.dataset.idx);if(items[idx]!==undefined)items[idx].content=inp.value;});
     document.querySelectorAll('.ros-dur').forEach(inp=>{const idx=Number(inp.dataset.idx);if(items[idx]!==undefined)items[idx].duration=inp.value;});
-    items.push(item);
+    items.splice(pos,0,item);
+    // next add goes straight below the one just added, so a run of items lands in order
+    if(_a)rosAddAt={ep:rosCurrentEp,idx:pos,where:'below'};
     rosRenumberInsertLabels(items);
     if(!rosData[String(rosCurrentEp)])rosData[String(rosCurrentEp)]={};
     rosData[String(rosCurrentEp)].items=items;
@@ -15056,7 +15867,7 @@ document.addEventListener('click',function rosHandler(e){
     const items=rosGetCurrentItems();
     document.querySelectorAll('.ros-content').forEach(inp=>{const i=Number(inp.dataset.idx);if(items[i]!==undefined)items[i].content=inp.value;});
     document.querySelectorAll('.ros-dur').forEach(inp=>{const i=Number(inp.dataset.idx);if(items[i]!==undefined)items[i].duration=inp.value;});
-    [items[idx-1],items[idx]]=[items[idx],items[idx-1]];
+    [items[idx-1],items[idx]]=[items[idx],items[idx-1]];rosAddAt=null;
     rosRenumberInsertLabels(items);
     if(!rosData[String(rosCurrentEp)])rosData[String(rosCurrentEp)]={};
     rosData[String(rosCurrentEp)].items=items;
@@ -15070,7 +15881,7 @@ document.addEventListener('click',function rosHandler(e){
     if(idx>=items.length-1)return;
     document.querySelectorAll('.ros-content').forEach(inp=>{const i=Number(inp.dataset.idx);if(items[i]!==undefined)items[i].content=inp.value;});
     document.querySelectorAll('.ros-dur').forEach(inp=>{const i=Number(inp.dataset.idx);if(items[i]!==undefined)items[i].duration=inp.value;});
-    [items[idx],items[idx+1]]=[items[idx+1],items[idx]];
+    [items[idx],items[idx+1]]=[items[idx+1],items[idx]];rosAddAt=null;
     rosRenumberInsertLabels(items);
     if(!rosData[String(rosCurrentEp)])rosData[String(rosCurrentEp)]={};
     rosData[String(rosCurrentEp)].items=items;
@@ -15083,7 +15894,7 @@ document.addEventListener('click',function rosHandler(e){
     const items=rosGetCurrentItems();
     document.querySelectorAll('.ros-content').forEach(inp=>{const i=Number(inp.dataset.idx);if(items[i]!==undefined)items[i].content=inp.value;});
     document.querySelectorAll('.ros-dur').forEach(inp=>{const i=Number(inp.dataset.idx);if(items[i]!==undefined)items[i].duration=inp.value;});
-    items.splice(idx,1);
+    items.splice(idx,1);rosAddAt=null;
     rosRenumberInsertLabels(items);
     if(!rosData[String(rosCurrentEp)])rosData[String(rosCurrentEp)]={};
     rosData[String(rosCurrentEp)].items=items;
@@ -15171,14 +15982,19 @@ document.addEventListener('focusout',function rosWysCommit(e){
   const items=(rosData[String(epNum)]?.items)||[];
   const it=items[itemIdx];
   if(!it){rosWysEdit=null;render();return;}
-  const _prodLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title','cam-auto':'Camera Shot','cam-manual':'Camera Shot'};
+  const _prodLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title',note:'Note','cam-auto':'Camera Shot','cam-manual':'Camera Shot'};
   if(field==='prod'){
     const blockId=wrap.dataset.camidx;
     if(!Array.isArray(it.prodBlocks))it.prodBlocks=rosResolveProdBlocks(it,{includeAutoCam:false});
     const pos=it.prodBlocks.findIndex(b=>b.id===blockId);
     if(pos>=0){
       const block=it.prodBlocks[pos];
-      if(block.kind==='screen'||block.kind==='cgen'||block.kind==='storyTitle'){
+      if(block.kind==='cgen'&&wrap.querySelector('.wys-cgen-l1')){
+        const l1=wrap.querySelector('.wys-cgen-l1').value.trim(),l2=wrap.querySelector('.wys-cgen-l2').value.trim();
+        const val=l2?l1+'\n'+l2:l1;
+        if(!val)it.prodBlocks.splice(pos,1);
+        else if(val!==block.text){block.text=val;rosLogWysEdit(it,'CGEN');}
+      } else if(block.kind==='screen'||block.kind==='cgen'||block.kind==='storyTitle'||block.kind==='note'){
         const val=wrap.querySelector('.wys-inline-ta').value.trim();
         if(!val)it.prodBlocks.splice(pos,1); // discard empty speculative block
         else{block.text=val;rosLogWysEdit(it,_prodLabels[block.kind]);}
@@ -15226,7 +16042,7 @@ document.addEventListener('focusout',function rosWysCommit(e){
         it.changedSinceFinalised=true;it.changedBy=who;it.changedAt=when;
       }
     }
-    it.script=newScript;
+    rosSetScript(it,newScript);
   }
   else if(field==='position'){
     const val=wrap.querySelector('.wys-inline-ta').value.trim();
@@ -15237,6 +16053,21 @@ document.addEventListener('focusout',function rosWysCommit(e){
     const val=wrap.querySelector('.wys-inline-ta').value.trim();
     if(val!==(it.outWords||''))rosLogWysEdit(it,'Out Words');
     it.outWords=val;
+  }
+  else if(field==='duration'){
+    // Accepts mm:ss, m:ss, h:mm:ss or plain seconds; stored as H:MM:SS like everywhere else
+    const raw=wrap.querySelector('.wys-dur-inp').value.trim();
+    if(raw&&!/^\d+(:\d{1,2}){0,2}$/.test(raw)){showToast('Duration must look like 1:30 (minutes:seconds)',true);return;}
+    const val=raw?rosSecsToStr(rosDurToSecs(raw)):'';
+    if(val!==(it.duration||'')){
+      rosLogWysEdit(it,'Duration');
+      if(it.finalised){
+        const who=currentUser?.displayName||currentUser?.email||'Unknown';
+        it.finalised=false;it.finalisedBy='';it.finalisedAt='';it.changedSinceFinalised=true;it.changedBy=who;
+        it.changedAt=new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+      }
+    }
+    it.duration=val;
   }
   rosData[String(epNum)].items=items;
   // Confirms on actual write success (not just "we tried") — the failure toast is already shown
