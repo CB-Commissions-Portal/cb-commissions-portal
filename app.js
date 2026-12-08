@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.458';
+const BUILD_VERSION='3.10.459';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2190,16 +2190,17 @@ function getAiredStats(){
   return{epCount:airedEps.length,extCount,allocated,airedPaid,diff:airedPaid-allocated};
 }
 
-function getFiltered(){
+function getFiltered(fOverride){
+  const filter_=fOverride||filter;
   let list=[...comms];
   if(search){const q=search.toLowerCase();list=list.filter(c=>(c.storyName||'').toLowerCase().includes(q)||(c.shortName||'').toLowerCase().includes(q)||String(c.commNum).includes(q)||(c.producer||'').toLowerCase().includes(q)||(c.presenterVO||'').toLowerCase().includes(q));}
-  if(filter==='paid')list=list.filter(c=>c.approvedForPayment);
-  if(filter==='unpaid')list=list.filter(c=>!c.approvedForPayment&&!c.decommissioned);
-  if(filter==='portal')list=list.filter(c=>c.portal);
-  if(filter==='decom')list=list.filter(c=>c.decommissioned);
-  if(filter==='hold')list=list.filter(c=>c.onHold);
-  if(filter==='inhouse')list=list.filter(c=>c.isInHouse);
-  if(filter==='ready')list=list.filter(c=>allDel(c)&&!c.approvedForPayment&&!c.decommissioned&&!c.onHold);
+  if(filter_==='paid')list=list.filter(c=>c.approvedForPayment);
+  if(filter_==='unpaid')list=list.filter(c=>!c.approvedForPayment&&!c.decommissioned);
+  if(filter_==='portal')list=list.filter(c=>c.portal);
+  if(filter_==='decom')list=list.filter(c=>c.decommissioned);
+  if(filter_==='hold')list=list.filter(c=>c.onHold);
+  if(filter_==='inhouse')list=list.filter(c=>c.isInHouse);
+  if(filter_==='ready')list=list.filter(c=>allDel(c)&&!c.approvedForPayment&&!c.decommissioned&&!c.onHold);
   if(commEpFilter!=='all')list=list.filter(c=>commInEp(c,commEpFilter));
   list.sort((a,b)=>{
     // Rows with no Comm # yet (new/unfinished commissions) always float to the top,
@@ -2207,6 +2208,7 @@ function getFiltered(){
     const aNew=!a.commNum,bNew=!b.commNum;
     if(aNew&&bNew)return(Number(b.id)||0)-(Number(a.id)||0);
     if(aNew!==bNew)return aNew?-1:1;
+    if(sortField==='broadcastEpisode'){const ae=Number(a.broadcastEpisode)||9999,be=Number(b.broadcastEpisode)||9999;if(ae!==be)return sortDir==='asc'?ae-be:be-ae;return(Number(b.commNum)||0)-(Number(a.commNum)||0);}
     let av=a[sortField],bv=b[sortField];if(typeof av==='boolean')av=av?1:0;if(typeof bv==='boolean')bv=bv?1:0;if(typeof av==='string')av=av.toLowerCase();if(typeof bv==='string')bv=bv.toLowerCase();return av<bv?(sortDir==='asc'?-1:1):av>bv?(sortDir==='asc'?1:-1):0;
   });
   return list;
@@ -2256,6 +2258,7 @@ function render(){
   const _presCalScroll=document.getElementById('prescal-scroll');
   const _presCalTop=_presCalScroll?_presCalScroll.scrollTop:0,_presCalLeft=_presCalScroll?_presCalScroll.scrollLeft:0;
   const _luScroll=document.getElementById('lu-scroll'),_luScrollTop=_luScroll?_luScroll.scrollTop:0;
+  const _cmScroll=document.getElementById('comm-scroll'),_cmScrollTop=_cmScroll?_cmScroll.scrollTop:0;
   const _luSide=document.getElementById('lu-side-scroll'),_luSideTop=_luSide?_luSide.scrollTop:0;
   // Search boxes get rebuilt on every render (debounced search, or a live update from someone
   // else) — remember if the user was typing in one so the cursor goes straight back.
@@ -2291,6 +2294,7 @@ function render(){
   const _presCalScroll2=document.getElementById('prescal-scroll');
   if(_presCalScroll2){if(_presCalLeft)_presCalScroll2.scrollLeft=_presCalLeft;} // vertical position: presCalAfterRender()
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
+  const _cmScroll2=document.getElementById('comm-scroll');if(_cmScroll2&&_cmScrollTop)_cmScroll2.scrollTop=_cmScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
   // Studio Call Sheet list: open at the episode you came from, or the next one to air
   if(csPickJump&&tab==='callsheet'){const l=document.querySelector('.cs-pick-list');if(l){const t=csPickJump==='next'?l.querySelector('[data-cs-next="1"]'):l.querySelector(`.cs-ep-pick[data-ep="${csPickJump}"]`);csPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
@@ -2709,49 +2713,30 @@ function renderContent(epNums,nextEp,paid,remaining){
   return '';
 }
 
-function renderCommList(epNums,nextEp){
-  const filtered=getFiltered();
-  function sh(label,field){const a=sortField===field;return`<th data-sort="${field}">${label}${a?' '+(sortDir==='asc'?'↑':'↓'):''}</th>`;}
-  return`
-<div class="toolbar">
-  <input class="s-inp" placeholder="Search commissions…" id="search-inp" tabindex="-1" value="${esc(search)}">
-  <select class="f-sel" id="filter-sel" tabindex="-1">
-    <option value="all"${filter==='all'?' selected':''}>All Commissions</option>
-    <option value="ready"${filter==='ready'?' selected':''}>Ready for Payment</option>
-    <option value="paid"${filter==='paid'?' selected':''}>Approved for Payment</option>
-    <option value="unpaid"${filter==='unpaid'?' selected':''}>Not Yet Paid</option>
-    <option value="portal"${filter==='portal'?' selected':''}>On Portal</option>
-    <option value="hold"${filter==='hold'?' selected':''}>On Hold</option>
-    <option value="decom"${filter==='decom'?' selected':''}>Decommissioned</option>
-    <option value="inhouse"${filter==='inhouse'?' selected':''}>In-House</option>
-  </select>
-  <select class="f-sel" id="comm-ep-filter-sel" tabindex="-1" title="Filter by allocated episode">
-    <option value="all"${commEpFilter==='all'?' selected':''}>All Episodes</option>
-    ${epNums.map(n=>`<option value="${n}"${commEpFilter===String(n)?' selected':''}>EP ${n} · ${fmtDate(resolveDate(n))}</option>`).join('')}
-  </select>
-  ${['admin','deputyadmin'].includes(currentRole)&&!previewRole?`<button class="btn primary" id="add-row-btn">+ Add Commission</button>`:''}
-  ${currentRole==='admin'&&!previewRole?`<button class="btn" id="add-ep-btn">+ Add Episode</button>`:''}
-  ${(currentRole==='admin'&&!previewRole)||getEffectiveRole()==='operations'?`
-    <div style="display:flex;align-items:center;gap:6px">
-      <button class="btn" id="presenter-xlsx-btn" style="border-color:#3fb950;color:#3fb950">⬇ Presenter Excel</button>
-      <button class="btn" id="presenter-pdf-btn" style="border-color:#3fb950;color:#3fb950">⬇ Presenter PDF</button>
-      ${currentRole==='admin'&&!previewRole?`<button class="btn" id="producer-audit-btn" style="border-color:#3fb950;color:#3fb950">⬇ Producer Commission Audit</button>`:''}
-    </div>
-  `:''}
-  ${getEffectiveRole()==='prodmgmt'?`
-    <div style="display:flex;align-items:center;gap:6px">
-      <button class="btn" id="presenter-pdf-btn" style="border-color:#3fb950;color:#3fb950">⬇ Presenter PDF</button>
-    </div>
-  `:''}
-  <span class="count-lbl">${filtered.length} shown</span>
-</div>
-<div class="table-outer">
-<table class="comm-tbl">
-<thead><tr>
+// ── Commission List (v3.10.459) — same look as the episode screens; List / By Episode views ──
+let commView=(()=>{try{return localStorage.getItem('cbCommView')||'list';}catch(_e){return'list';}})();
+const commEpToggled=new Set();
+function commStatusOf(c){
+  if(c.decommissioned)return['decom','DECOMMISSIONED','Decommissioned'];
+  if(c.onHold)return['hold','⏸ ON HOLD','On hold'];
+  if(c.approvedForPayment)return['paid','✓ APPROVED FOR PAYMENT','Approved for payment'];
+  if(c.isInHouse)return['inhouse','IN-HOUSE','In-house production'];
+  if(c.storyName&&allDel(c))return['ready','READY FOR PAYMENT','All deliverables in — ready to approve for payment'];
+  if(c.storyName)return['pending','PAYMENT PENDING','Not yet approved for payment'];
+  return['new','NEW','No story name yet'];
+}
+function commStatusBadge(c){const[k,t,tip]=commStatusOf(c);return`<span class="cst ${k}" title="${tip}">${t}</span>`;}
+function commEpBadge(c){
+  const e=c.broadcastEpisode;if(!e)return'<span style="color:var(--placeholder);font-size:14px">—</span>';
+  const ph=epPhase(e);return`<span title="${ph==='aired'?'Aired':ph==='next'?'Next to air':'Still to come'} · ${esc(fmtDate(resolveDate(Number(e))))}">${epChip('EP '+e,ph==='aired'?'green':ph==='next'?'red':'blue')}</span>`;
+}
+function commTheadHtml(){return`<thead><tr>
   <th data-sort="portal" class="st st-1" style="width:36px;min-width:36px">✓</th>
   <th data-sort="commNum" class="st st-2" style="width:155px;min-width:155px">Comm #</th>
   <th class="st st-3" style="width:190px;min-width:190px">Short Name</th>
   <th data-sort="storyName" class="st st-4" style="width:400px;min-width:400px">Story Name</th>
+  <th data-sort="broadcastEpisode" style="width:96px;min-width:96px">Episode</th>
+  <th style="width:200px;min-width:200px">Status</th>
   <th data-sort="deliveryDate" style="width:14ch;min-width:14ch">Del. Date</th>
   <th data-sort="commDuration" style="width:14ch;min-width:14ch">Comm Dur</th>
   <th data-sort="deliveredDuration" style="width:14ch;min-width:14ch">Del Dur</th>
@@ -2759,10 +2744,9 @@ function renderCommList(epNums,nextEp){
   <th style="width:100px;min-width:100px">In-House / Licensed</th>
   <th data-sort="producer" style="width:220px;min-width:180px">Producer</th>
   <th data-sort="presenterVO" style="width:150px;min-width:120px">Presenter / VO</th>
-  <th style="width:160px;min-width:160px"></th>
-</tr></thead>
-<tbody>
-${filtered.map(c=>{
+  <th style="width:96px;min-width:96px"></th>
+</tr></thead>`;}
+function commRowHtml(c){
   // Yellow = has story name but not yet approved for payment (regardless of deliverables)
   // Blue = approved for payment ticked
   // No green row anymore — stays yellow until paid is ticked
@@ -2785,8 +2769,6 @@ ${filtered.map(c=>{
     <div style="display:flex;gap:3px;flex-wrap:nowrap;align-items:center">
       ${c.broadcastEpisode&&isEpFinalised(c.broadcastEpisode)?'<span style="background:#dcfce7;color:#15803d;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #86efac;white-space:nowrap">FINALISED</span>':''}
       ${c.isLicensed?'<span style="background:#dcfce7;color:#3fb950;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #86efac;white-space:nowrap">LICENSED</span>':''}
-      ${c.isInHouse?'<span style="background:#eff6ff;color:#0066CC;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #1a3a6a;white-space:nowrap">IN-HOUSE</span>':''}
-      ${c.onHold?'<span style="background:#fff7ed;color:#c2410c;font-size:11px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #fed7aa;white-space:nowrap">ON HOLD</span>':''}
       ${c.prevSeason?'<span style="background:#f3f4f6;color:#4b5563;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #d1d5db;white-space:nowrap">PREV SEASON</span>':''}
       ${repeatEpChips(c,9)}
     </div>
@@ -2797,6 +2779,8 @@ ${filtered.map(c=>{
   ${dup?'<span class="dup-warn">⚠ Duplicate</span>':''}
 </td>
 <td class="st st-4" style="min-width:180px">${ci('storyName',220)}</td>
+<td>${commEpBadge(c)}</td>
+<td>${commStatusBadge(c)}</td>
 <td style="min-width:14ch;max-width:14ch">
   ${['admin','deputyadmin','operations','editorial'].includes(getEffectiveRole())
     ?`<div style="position:relative">
@@ -2814,11 +2798,72 @@ ${filtered.map(c=>{
 </td>
 <td>${ci('producer')}</td>
 <td>${ci('presenterVO')}</td>
-<td style="text-align:right;padding-right:8px"><button class="comm-edit-btn btn" data-id="${c.id}" style="font-size:14px;padding:6px 12px;border-color:#388bfd;color:#0066CC;font-weight:700;white-space:nowrap">✎ EDIT COMMISSION</button></td>
-</tr>`;}).join('')}
-</tbody>
-</table>
-${['admin','deputyadmin'].includes(currentRole)&&!previewRole?`<button class="add-row-btn" id="add-row-btn2">+ Add Commission Row</button>`:''}
+<td style="text-align:right;padding-right:8px"><button class="comm-edit-btn btn" data-id="${c.id}" title="Open EDIT COMMISSION" style="font-size:13px;padding:5px 11px;border-color:#93c5fd;color:#0066CC;font-weight:700;white-space:nowrap;background:#fff">✎ Edit</button></td>
+</tr>`;}
+function commFilterBar(){
+  const role=getEffectiveRole();
+  const f=[['all','All'],['ready','Ready for Payment'],['paid','Approved for Payment'],['unpaid','Not Yet Paid'],['portal','On Portal'],['hold','On Hold'],['inhouse','In-House'],['decom','Decommissioned']];
+  return f.map(([v,l])=>{const on=filter===v;const n=getFiltered(v).length;
+    return`<button class="comm-pill${on?' on':''}" data-comm-filter="${v}">${l}<span class="n">${n}</span></button>`;}).join('');
+}
+function renderCommList(epNums,nextEp){
+  const filtered=getFiltered();
+  const isAdm=currentRole==='admin'&&!previewRole;
+  const canAdd=['admin','deputyadmin'].includes(currentRole)&&!previewRole;
+  const expBtns=[];
+  if(isAdm||getEffectiveRole()==='operations'){
+    expBtns.push(`<button class="btn" id="presenter-xlsx-btn">⬇ Presenter Excel</button>`,`<button class="btn" id="presenter-pdf-btn">⬇ Presenter PDF</button>`);
+    if(isAdm)expBtns.push(`<button class="btn" id="producer-audit-btn">⬇ Producer Commission Audit</button>`);
+  }
+  const exports=getEffectiveRole()==='prodmgmt'
+    ?`<button class="btn" id="presenter-pdf-btn" style="border-color:#16a34a;color:#16a34a">⬇ Presenter PDF</button>`
+    :expBtns.length?`<details class="comm-exp"><summary class="btn" style="border-color:#16a34a;color:#16a34a">⬇ Exports ▾</summary><div class="comm-exp-menu">${expBtns.join('')}</div></details>`:'';
+  const viewSw=`<div class="comm-view-sw" title="Show the commissions as one list, or grouped under their episodes">
+      <button data-comm-view="list" class="${commView!=='episode'?'on':''}">☰ List</button><button data-comm-view="episode" class="${commView==='episode'?'on':''}">▤ By Episode</button></div>`;
+  const filtering=!!search||filter!=='all'||commEpFilter!=='all';
+  let body;
+  if(commView==='episode'){
+    const groups=[];
+    const unall=filtered.filter(c=>!c.broadcastEpisode&&!commRepeatEps(c).length);
+    if(unall.length)groups.push({key:'none',rows:unall});
+    epNums.slice().sort((x,y)=>Number(x)-Number(y)).forEach(n=>{const rows=filtered.filter(c=>commInEp(c,n));if(rows.length)groups.push({key:String(n),rows});});
+    body=groups.map(g=>{
+      const defOpen=filtering||g.key==='none'||epPhase(g.key)==='next';
+      const open=commEpToggled.has(g.key)?!defOpen:defOpen;
+      const cnt=k=>g.rows.filter(c=>commStatusOf(c)[0]===k).length;
+      const chips=[epChip(g.rows.length+(g.rows.length===1?' COMMISSION':' COMMISSIONS'),'grey'),
+        cnt('paid')?epChip('✓ '+cnt('paid')+' APPROVED','green'):'',
+        cnt('ready')?epChip(cnt('ready')+' READY FOR PAYMENT','blue'):'',
+        cnt('pending')?epChip(cnt('pending')+' PENDING','amber'):'',
+        cnt('hold')?epChip(cnt('hold')+' ON HOLD','red'):''].join('');
+      const tbl=`<div class="comm-ep-body" style="${open?'':'display:none'}"><div style="overflow-x:auto"><table class="comm-tbl">${commTheadHtml()}<tbody>${g.rows.map(commRowHtml).join('')}</tbody></table></div></div>`;
+      if(g.key==='none')return`<div data-comm-ep-block="none" style="background:var(--surface);border:1px dashed #94a3b8;border-radius:10px;margin-bottom:12px;overflow:hidden">
+        <div class="comm-ep-head" data-comm-ep="none" title="Click to expand / collapse" style="cursor:pointer;user-select:none;background:#f8fafc;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span class="comm-ep-chev" style="font-size:16px;color:#475569">${open?'▼':'▶'}</span>
+          <span style="font-size:20px;font-weight:900;color:#475569;font-family:monospace">NOT YET IN AN EPISODE</span>${chips}</div>${tbl}</div>`;
+      return`<div data-comm-ep-block="${g.key}" style="${epCardStyle(g.key)}">
+        ${epHeadHtml(g.key,{attrs:`class="comm-ep-head" data-comm-ep="${g.key}"`,open,chevClass:'comm-ep-chev',line2:chips})}${tbl}</div>`;
+    }).join('')||`<div style="padding:40px;text-align:center;color:#9ca3af">No commissions match.</div>`;
+  }else{
+    body=`<table class="comm-tbl">${commTheadHtml()}<tbody>${filtered.map(commRowHtml).join('')}</tbody></table>`;
+  }
+  return`
+${epTitleBar(`COMMISSION LIST · Season ${currentSeason}`,`<span class="count-lbl" style="font-size:13px;color:#9ca3af">${filtered.length} shown</span>${viewSw}`)}
+<div class="toolbar comm-toolbar">
+  <input class="s-inp" placeholder="Search commissions…" id="search-inp" tabindex="-1" value="${esc(search)}">
+  <select class="f-sel" id="comm-ep-filter-sel" tabindex="-1" title="Filter by allocated episode">
+    <option value="all"${commEpFilter==='all'?' selected':''}>All Episodes</option>
+    ${epNums.map(n=>`<option value="${n}"${commEpFilter===String(n)?' selected':''}>EP ${n} · ${fmtDate(resolveDate(n))}</option>`).join('')}
+  </select>
+  <span style="flex:1"></span>
+  ${exports}
+  ${isAdm?`<button class="btn" id="add-ep-btn">+ Add Episode</button>`:''}
+  ${canAdd?`<button class="btn primary" id="add-row-btn">+ Add Commission</button>`:''}
+</div>
+<div class="comm-pills">${commFilterBar()}</div>
+<div class="table-outer" id="comm-scroll">
+${body}
+${canAdd?`<button class="add-row-btn" id="add-row-btn2">+ Add Commission Row</button>`:''}
 </div>`;}
 
 
@@ -11810,6 +11855,14 @@ function bindApp(){
   });
   document.getElementById('filter-sel')?.addEventListener('change',e=>{filter=e.target.value;render();});
   document.getElementById('comm-ep-filter-sel')?.addEventListener('change',e=>{commEpFilter=e.target.value;render();});
+  document.querySelectorAll('[data-comm-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.commFilter;render();}));
+  document.querySelectorAll('[data-comm-view]').forEach(b=>b.addEventListener('click',()=>{commView=b.dataset.commView;try{localStorage.setItem('cbCommView',commView);}catch(_e){}const sc=document.getElementById('comm-scroll');if(sc)sc.scrollTop=0;render();}));
+  document.querySelectorAll('.comm-ep-head').forEach(h=>h.addEventListener('click',()=>{
+    const k=h.dataset.commEp;if(commEpToggled.has(k))commEpToggled.delete(k);else commEpToggled.add(k);
+    const blk=h.closest('[data-comm-ep-block]');const bd=blk&&blk.querySelector('.comm-ep-body');if(!bd)return;
+    const nowOpen=bd.style.display==='none';bd.style.display=nowOpen?'':'none';
+    const ch=h.querySelector('.comm-ep-chev');if(ch)ch.textContent=nowOpen?'▼':'▶';
+  }));
   ['add-row-btn','add-row-btn2'].forEach(id=>document.getElementById(id)?.addEventListener('click',addRow));
   ['add-ep-btn','add-ep-btn2'].forEach(id=>document.getElementById(id)?.addEventListener('click',()=>{const e=getEpNums();newEpNum=String(e.length?Math.max(...e)+1:1);addEpModal=true;render();}));
 
@@ -11947,7 +12000,7 @@ function bindApp(){
   });
 
   // Collect all focusable text inputs for Tab navigation
-  const getTextInputs=()=>Array.from(document.querySelectorAll('.table-outer input.ci, .table-outer input.sc'));
+  const getTextInputs=()=>Array.from(document.querySelectorAll('.table-outer input.ci, .table-outer input.sc')).filter(i=>i.offsetParent!==null);
 
   document.querySelectorAll('tr[data-id]').forEach(row=>{
     const id=Number(row.dataset.id);
@@ -16578,6 +16631,10 @@ document.addEventListener('click',function globalBtnHandler(e){
     helpVisible=true;helpPage=0;renderHelp();
     return;
   }
+});
+// Commission List Exports menu: close when clicking outside it or on one of its buttons (v3.10.459)
+document.addEventListener('click',function commExpClose(e){
+  document.querySelectorAll('details.comm-exp[open]').forEach(d=>{if(!d.contains(e.target)||e.target.closest('.comm-exp-menu .btn'))d.removeAttribute('open');});
 });
 // Studio Crew collapse
 document.addEventListener('click',function studioCollapseHandler(e){

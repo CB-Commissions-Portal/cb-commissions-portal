@@ -125,52 +125,62 @@ tr:hover td.st{background:var(--hover)}
 .st-4{left:351px}
 td.st-4,th.st-4{border-right:2px solid var(--line);box-shadow:4px 0 8px rgba(0,0,0,.06)}
 
-/* ── COMMISSION ROW STATE COLOURS (light theme) ─────────────────── */
-/* PAID — teal */
-tr.paid-row td{background:var(--teal-bg)!important}
-tr.paid-row td.st{background:var(--teal-bg)!important}
-tr.paid-row{border-left:4px solid #00897b}
-tr.paid-row:hover td{background:var(--teal-bg2)!important}
-tr.paid-row:hover td.st{background:var(--teal-bg2)!important}
-tr.paid-row .ci{color:var(--teal-tx)!important;background:transparent}
-tr.paid-row .ci:focus{background:var(--teal-bg2)!important}
-tr.paid-row .sc{background:var(--teal-bg2)!important;color:var(--teal-tx)!important;border-color:#00897b!important}
-tr.paid-row .badge{border-color:rgba(0,137,123,.3)!important}
-/* INCOMPLETE — golden yellow */
-tr.green-row td{background:var(--green-bg)}
-tr.yellow-row td{background:var(--amber-bg)!important}
-tr.yellow-row td.st{background:var(--amber-bg)!important}
-tr.yellow-row td:first-child{border-left:4px solid #f59e0b!important}
-tr:hover.yellow-row td{background:var(--amber-bg2)!important}
-tr:hover.yellow-row td.st{background:var(--amber-bg2)!important}
-tr.yellow-row .ci{color:var(--amber-tx)!important}
-tr.yellow-row .sc{background:var(--amber-bg2)!important;border-color:#f59e0b!important;color:var(--amber-tx)!important}
-tr.yellow-row .badge{border-color:rgba(245,158,11,.3)!important}
-/* IN-HOUSE — royal blue */
-tr.inhouse-row td{background:var(--blue-bg)!important}
-tr.inhouse-row td.st{background:var(--blue-bg)!important}
-tr.inhouse-row td:first-child{border-left:4px solid var(--blue-tx)!important}
-tr:hover.inhouse-row td{background:var(--blue-bg2)!important}
-tr:hover.inhouse-row td.st{background:var(--blue-bg2)!important}
-tr.inhouse-row .ci{color:var(--blue-tx)!important}
-tr.inhouse-row .sc{background:var(--blue-bg2)!important;border-color:var(--blue-tx)!important;color:var(--blue-tx)!important}
-tr.inhouse-row .badge{border-color:rgba(29,78,216,.3)!important}
-/* DECOMMISSIONED — red */
-tr.decom-row td{background:var(--red-bg)!important}
-tr.decom-row td.st{background:var(--red-bg)!important}
-tr.decom-row td:first-child{border-left:4px solid var(--red-tx)!important}
-tr:hover.decom-row td{background:var(--red-bg2)!important}
-tr:hover.decom-row td.st{background:var(--red-bg2)!important}
-tr.decom-row .ci{color:var(--red-tx)!important;opacity:.7}
-tr.decom-row .sc{background:var(--red-bg2)!important;border-color:var(--red-tx)!important;color:var(--red-tx)!important}
-/* ON HOLD — orange */
-tr.hold-row td{background:var(--orange-bg)!important}
-tr.hold-row td.st{background:var(--orange-bg)!important}
-tr.hold-row td:first-child{border-left:4px solid var(--orange-tx)!important}
-tr:hover.hold-row td{background:var(--orange-bg2)!important}
-tr:hover.hold-row td.st{background:var(--orange-bg2)!important}
-tr.hold-row .ci{color:var(--orange-tx)!important}
-tr.hold-row .sc{background:var(--orange-bg2)!important;border-color:var(--orange-tx)!important;color:var(--orange-tx)!important}
+/* ── COMMISSION ROW STATE COLOURS (v3.10.459 — calm tint + left stripe; the Status badge says the state) ── */
+tr.paid-row td,tr.paid-row td.st{background:color-mix(in srgb,var(--teal-bg) 60%,var(--surface))!important}
+tr.yellow-row td,tr.yellow-row td.st{background:color-mix(in srgb,var(--amber-bg) 70%,var(--surface))!important}
+tr.inhouse-row td,tr.inhouse-row td.st{background:color-mix(in srgb,var(--blue-bg) 60%,var(--surface))!important}
+tr.decom-row td,tr.decom-row td.st{background:color-mix(in srgb,var(--red-bg) 60%,var(--surface))!important}
+tr.hold-row td,tr.hold-row td.st{background:color-mix(in srgb,var(--orange-bg) 70%,var(--surface))!important}
+tr.paid-row:hover td,tr.paid-row:hover td.st{background:var(--teal-bg)!important}
+tr.yellow-row:hover td,tr.yellow-row:hover td.st{background:var(--amber-bg2)!important}
+tr.inhouse-row:hover td,tr.inhouse-row:hover td.st{background:var(--blue-bg)!important}
+tr.decom-row:hover td,tr.decom-row:hover td.st{background:var(--red-bg)!important}
+tr.hold-row:hover td,tr.hold-row:hover td.st{background:var(--orange-bg)!important}
+tr.paid-row td:first-child{box-shadow:inset 4px 0 0 #0d9488}
+tr.yellow-row td:first-child{box-shadow:inset 4px 0 0 #f59e0b}
+tr.inhouse-row td:first-child{box-shadow:inset 4px 0 0 var(--blue-tx)}
+tr.decom-row td:first-child{box-shadow:inset 4px 0 0 var(--red-tx)}
+tr.hold-row td:first-child{box-shadow:inset 4px 0 0 var(--orange-tx)}
+tr.decom-row .ci{color:var(--text-3)!important;text-decoration:line-through;text-decoration-color:var(--red-bd)}
+/* Status badges */
+.cst{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.5px;padding:3px 9px;border-radius:3px;white-space:nowrap;border:1px solid}
+.cst.paid{background:var(--teal-bg);color:var(--teal-tx);border-color:var(--teal-bd)}
+.cst.ready{background:#dcfce7;color:#15803d;border-color:#86efac}
+.cst.pending{background:var(--amber-bg2);color:var(--amber-tx);border-color:var(--amber-bd)}
+.cst.inhouse{background:var(--blue-bg);color:var(--blue-tx);border-color:var(--blue-bd)}
+.cst.hold{background:var(--orange-bg2);color:var(--orange-tx);border-color:var(--orange-bd)}
+.cst.decom{background:var(--red-bg2);color:var(--red-tx);border-color:var(--red-bd)}
+.cst.new{background:var(--surface-2);color:var(--text-3);border-color:var(--line)}
+/* Cleaner table */
+table.comm-tbl th{background:var(--surface-2);font-size:12px;letter-spacing:.8px;color:var(--text-3);border-bottom:1px solid var(--line);padding:10px 12px}
+table.comm-tbl th.st{background:var(--surface-2)}
+table.comm-tbl td{border-bottom:1px solid var(--line-soft)}
+table.comm-tbl input.ci[data-field="commNum"]{font-family:'JetBrains Mono',monospace;font-weight:800;font-size:15px;color:var(--link);background:var(--blue-bg);border-color:var(--blue-bd);width:auto;max-width:120px}
+table.comm-tbl input.ci[data-field="commNum"]:focus{background:var(--surface);border-color:var(--link)}
+table.comm-tbl input.ci[data-field="storyName"]{font-weight:600}
+/* Toolbar, quick filters, view switch, exports menu */
+.comm-toolbar{padding:12px 24px}
+.comm-pills{display:flex;gap:8px;flex-wrap:wrap;padding:10px 24px;background:var(--surface);border-bottom:1px solid var(--cb-border);flex-shrink:0}
+.comm-pill{font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-family:inherit}
+.comm-pill:hover{border-color:#94a3b8}
+.comm-pill .n{font-size:12px;font-weight:800;padding:1px 7px;border-radius:999px;background:var(--surface-2);color:var(--text-3);border:1px solid var(--line-soft)}
+.comm-pill.on{background:#0066CC;border-color:#0066CC;color:#fff}
+.comm-pill.on .n{background:#fff;color:#0066CC;border-color:#fff}
+.comm-view-sw{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--surface)}
+.comm-view-sw button{font-size:13px;font-weight:700;padding:6px 14px;border:none;background:transparent;color:var(--text-3);cursor:pointer;font-family:inherit}
+.comm-view-sw button+button{border-left:1px solid var(--line)}
+.comm-view-sw button.on{background:#0066CC;color:#fff}
+.comm-exp{position:relative}
+.comm-exp>summary{list-style:none;cursor:pointer;user-select:none}
+.comm-exp>summary::-webkit-details-marker{display:none}
+.comm-exp-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 24px rgba(15,23,42,.14);padding:6px;display:flex;flex-direction:column;gap:4px;min-width:250px}
+.comm-exp-menu .btn{width:100%;text-align:left;border-color:transparent;color:#15803d;justify-content:flex-start}
+.comm-exp-menu .btn:hover{background:#f0fdf4;border-color:#bbf7d0}
+#comm-scroll{padding:16px 24px}
+:root[data-theme="dark"] .cst.ready{background:#123322;color:#4ade80;border-color:#1f6b3d}
+:root[data-theme="dark"] .comm-exp-menu .btn{color:#4ade80}
+:root[data-theme="dark"] .comm-exp-menu .btn:hover{background:#123322;border-color:#1f6b3d}
+:root[data-theme="dark"] .comm-ep-head[data-comm-ep="none"]{background:var(--surface-2)!important}
 
 /* ── INLINE INPUTS (table cells) ────────────────────────────────── */
 .ci{background:transparent;border:1px solid transparent;color:var(--text);font-size:17px;padding:5px 8px;border-radius:5px;transition:border .15s,background .15s;font-family:var(--font-main);width:100%;box-sizing:border-box}
