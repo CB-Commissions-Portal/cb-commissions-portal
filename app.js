@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.443';
+const BUILD_VERSION='3.10.444';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -7750,6 +7750,15 @@ function rosRenumberInsertLabels(items,ep){
     else if(/^LINK TO INSERT(\s*\d+)?$/i.test(it.label||''))it.label='LINK TO INSERT '+next;
   }
   return items;
+}
+// v3.10.444: after "+ Add Item", bring the new row into view in the Run of Show list (it used to
+// stay at the top, so the user had to scroll down after every row). Only the list itself scrolls.
+function rosRevealRow(idx){
+  const sc=document.getElementById('ros-scroll');const row=sc?.querySelector(`tr[data-ros-idx="${idx}"]`);if(!sc||!row)return;
+  const head=sc.querySelector('thead')?.offsetHeight||0;
+  const sr=sc.getBoundingClientRect(),rr=row.getBoundingClientRect();
+  if(rr.bottom>sr.bottom)sc.scrollTop+=rr.bottom-sr.bottom+24;
+  else if(rr.top<sr.top+head)sc.scrollTop-=sr.top+head-rr.top+8;
 }
 function rosNewItem(key){
   const def=ROS_ITEM_TYPES.find(t=>t.key===key)||{label:key,type:'live',defaultDur:''};
@@ -15950,6 +15959,7 @@ document.addEventListener('click',function rosHandler(e){
     rosData[String(rosCurrentEp)].items=items;
     if(document.getElementById('ros-type-sel'))document.getElementById('ros-type-sel').value='';
     render();
+    rosRevealRow(pos);
     return;
   }
   // Move up
