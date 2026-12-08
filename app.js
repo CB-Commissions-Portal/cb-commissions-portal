@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.460';
+const BUILD_VERSION='3.10.461';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11543,10 +11543,10 @@ function renderTranscripts(epNums){
     const s=map[status]||{label:'NO TRANSCRIPT',bg:'#f4f4f5',color:'#9ca3af'};
     return`<span style="background:${s.bg};color:${s.color};font-size:11px;font-weight:800;padding:2px 7px;border-radius:3px;letter-spacing:.5px;text-transform:uppercase;white-space:nowrap">${s.label}</span>`;
   }
-  const sidebarToggle=`<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px">
-    <button class="btn${transcriptView==='comm'?' primary':''}" style="font-size:13px;padding:7px 0;width:100%;text-align:center" data-tr-view="comm">Commission Transcripts</button>
-    <button class="btn${transcriptView==='live'?' primary':''}" style="font-size:13px;padding:7px 0;width:100%;text-align:center" data-tr-view="live">Live Show Transcript</button>
-  </div>`;
+  const sidebarToggle='';
+  // v3.10.461: same title bar as the other screens; the two views are a switch on the right
+  const trTitle=epTitleBar(`TRANSCRIPTS · Season ${currentSeason}`,`<div class="comm-view-sw"><button data-tr-view="comm" class="${transcriptView==='comm'?'on':''}">Commission Transcripts</button><button data-tr-view="live" class="${transcriptView==='live'?'on':''}">Live Show Transcript</button></div>`);
+  const trWrap=inner=>`<div style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden">${trTitle}${inner}</div>`;
 
   // ─── COMMISSION TRANSCRIPTS ─────────────────────────────────────────────
   if(transcriptView==='comm'){
@@ -11626,10 +11626,9 @@ function renderTranscripts(epNums){
     } else {
       rightPanel=`<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#9ca3af;font-size:16px;font-style:italic">Select a commission from the list to open its transcript</div>`;
     }
-    return`<div style="display:flex;flex:1;min-height:0;overflow:hidden;background:#f8fafc">
+    return trWrap(`<div style="display:flex;flex:1;min-height:0;overflow:hidden;background:#f8fafc">
       <div style="width:300px;flex-shrink:0;border-right:1px solid #d1dae8;display:flex;flex-direction:column;background:#ffffff">
         <div style="padding:12px 14px;border-bottom:1px solid #d1dae8;flex-shrink:0">
-          ${sidebarToggle}
           <div style="font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Search by Allocated Episode</div>
           <select id="tr-ep-filter" style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#111827;font-size:14px;padding:7px 10px;outline:none;font-family:inherit;box-sizing:border-box;margin-bottom:8px;cursor:pointer">
             <option value="all" ${transcriptEpFilter==='all'?'selected':''}>All Episodes</option>
@@ -11656,7 +11655,7 @@ function renderTranscripts(epNums){
         </div>
       </div>
       <div style="flex:1;min-width:0;overflow:hidden">${rightPanel}</div>
-    </div>`;
+    </div>`);
   }
 
   // ─── LIVE SHOW TRANSCRIPT ───────────────────────────────────────────────
@@ -11672,10 +11671,16 @@ function renderTranscripts(epNums){
   trStructDirty=false;
   // unsaved keystrokes (still inside the autosave delay) stay on screen across a re-render
   const displayBlocks=_resolved.map(b=>{const pend=trPending[trPKey(ep,b.itemKey)];return pend!==undefined?{...b,content:pend}:b;});
-  return`<div style="display:flex;flex:1;min-height:0;overflow:hidden;background:#f8fafc">
+  // Episode header card (same look as the other episode lists) with a checking summary
+  const _chk=displayBlocks.filter(b=>!['fixed','break'].includes(b.itemType));
+  const _nApp=_chk.filter(b=>b.checkStatus==='approved').length,_nProg=_chk.filter(b=>b.checkStatus==='inprogress').length;
+  const _epHead=ep?`<div style="${epCardStyle(ep)};margin-bottom:16px">${epHeadHtml(ep,{line2:_chk.length?[
+      epChip(_nApp===_chk.length?'✓ ALL '+_chk.length+' BLOCKS APPROVED':_nApp+' / '+_chk.length+' APPROVED',_nApp===_chk.length?'green':'grey'),
+      _nProg?epChip(_nProg+' IN PROGRESS','red'):'',
+      epChip(_chk.length-_nApp-_nProg+' NOT CHECKED','grey')].filter((x,i)=>i<2||_chk.length-_nApp-_nProg>0).join(''):epAnchorsLine(ep)})}</div>`:'';
+  return trWrap(`<div style="display:flex;flex:1;min-height:0;overflow:hidden;background:#f8fafc">
     <div style="width:300px;flex-shrink:0;border-right:1px solid #d1dae8;display:flex;flex-direction:column;background:#ffffff">
       <div style="padding:12px 14px;border-bottom:1px solid #d1dae8;flex-shrink:0">
-        ${sidebarToggle}
         <div style="font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Episode</div>
         <select id="tr-live-ep" style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#111827;font-size:15px;padding:7px 10px;font-family:inherit;box-sizing:border-box">
           ${epNums.map(n=>`<option value="${n}" ${String(n)===String(ep)?'selected':''}>EP ${n}${settings.epDates?.[n]?' · '+fmtDate(settings.epDates[n]):''}</option>`).join('')}
@@ -11708,9 +11713,19 @@ function renderTranscripts(epNums){
       </div>
     </div>
     <div id="tr-live-blocks" style="flex:1;min-width:0;overflow-y:auto;padding:16px 20px">
+      ${_epHead}
       ${!displayBlocks.length?`<div style="color:#9ca3af;font-size:16px;padding:60px 0;text-align:center">No script items for this episode yet.<br><br>Add them in <strong style="color:#111827">Studio Script Build</strong> and they will appear here.</div>`:
       displayBlocks.map((block,bi)=>{
         const isFixed=['fixed','break'].includes(block.itemType);
+        // Item number = position in the Studio Script Build running order (on screen only — never exported)
+        const itemNo=String(bi+1);
+        // v3.10.461: bumpers and breaks are just a grey one-line guide — no box, no approval
+        if(isFixed)return`<div class="tr-oneliner" title="Item ${itemNo} · ${esc(block.itemType)} — a guide to where you are in the show; nothing to type or check" style="display:flex;align-items:center;gap:10px;margin:2px 0 12px;padding:0 4px;color:#9ca3af">
+          <span class="tr-num tr-num--muted">${itemNo}</span>
+          <span style="font-size:13px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70%">${esc(block.itemLabel||block.itemType)}</span>
+          <span style="flex:1;height:1px;background:#e2e8f0"></span>
+          <span style="font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase">${block.itemType==='break'?'BREAK':'BUMPER'}</span>
+        </div>`;
         // v3.10.447: Fixed/break items have no dialogue, so nothing to check — always shown approved
         const checkStatus=isFixed?'approved':(block.checkStatus||'');
         const accent=blockAccent(block.itemType,checkStatus);
@@ -11724,8 +11739,9 @@ function renderTranscripts(epNums){
           <button class="btn tr-status-btn${checkStatus==='inprogress'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="inprogress" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='inprogress'?'background:#FB2C36;border-color:#FB2C36;color:#fff':'color:#FB2C36;border-color:#fecaca'}">◐ IN PROGRESS</button>
           <button class="btn tr-status-btn${checkStatus==='approved'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="approved" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='approved'?'background:#34A6F4;border-color:#34A6F4;color:#fff':'color:#34A6F4;border-color:#bfdbfe'}">✓ APPROVED</button>
         </div>`:'';
-        return`<div class="tr-card${checkStatus==='approved'?' tr-card--approved':checkStatus==='inprogress'?' tr-card--inprogress':''}" style="margin-bottom:10px;border:1px solid ${accent}40;border-radius:8px;overflow:hidden;background:${blockBg(block.itemType,checkStatus)}">
-          <div style="padding:7px 14px;border-bottom:1px solid ${accent}30;display:flex;align-items:center;gap:10px">
+        return`<div class="tr-card${checkStatus==='approved'?' tr-card--approved':checkStatus==='inprogress'?' tr-card--inprogress':''}" style="margin-bottom:12px;border:1px solid ${accent}40;border-left:4px solid ${accent};border-radius:10px;overflow:hidden;background:${blockBg(block.itemType,checkStatus)}">
+          <div style="padding:8px 14px;border-bottom:1px solid ${accent}30;display:flex;align-items:center;gap:10px">
+            <span class="tr-num" title="Item ${itemNo} in the Studio Script Build (for reference — not exported)">${itemNo}</span>
             <span class="tr-card-label" style="font-size:12px;font-weight:800;color:${labelColor};text-transform:uppercase;letter-spacing:.5px;flex:1">${esc(block.itemLabel)}</span>
             <span class="tr-card-chip" style="font-size:11px;background:${accent}20;color:${labelColor};padding:2px 6px;border-radius:3px;font-weight:700;text-transform:uppercase">${esc(block.itemType)}</span>
             ${checkBtns}
@@ -11744,7 +11760,7 @@ function renderTranscripts(epNums){
         </div>`;
       }).join('')}
     </div>
-  </div>`;
+  </div>`);
 }
 
 function bindApp(){
