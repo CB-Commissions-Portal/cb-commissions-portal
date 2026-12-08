@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.450';
+const BUILD_VERSION='3.10.451';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -7944,6 +7944,9 @@ function rosParaTagMode(it){
   return'';
 }
 // Label text for a paragraph tag: "CS_5_FIRE" / "FIRE"
+// v3.10.451: a paragraph labelled with a story that is no longer in this episode's Line-Up
+function rosParaTagGone(ep,tag){return !!(tag&&tag.commNum&&!getLineupOrder(ep).includes(String(tag.commNum)));}
+function rosParaTagStoryName(tag){const c=tag?.commNum?comms.find(x=>String(x.commNum)===String(tag.commNum)):null;return c?.storyName||String(tag?.commNum||'');}
 function rosParaTagText(it,tag){
   if(!tag)return'';
   if(tag.clip){const b=(it.prodBlocks||[]).find(x=>x.id===tag.clip);return b?(b.slug||'CS clip'):'';}
@@ -8064,6 +8067,14 @@ function rosInsertOrderExpected(items,ep){
 }
 function rosRowProblem(items,i,ep){
   const it=items[i];if(!it||!it.v2)return'';
+  // labelled paragraphs whose story has left the Line-Up (v3.10.451) — shown with any other problem
+  const gone=[];(Array.isArray(it.paraTags)?it.paraTags:[]).forEach((t,k)=>{if(rosParaTagGone(ep,t))gone.push(`paragraph ${k+1} belongs to "${rosParaTagStoryName(t)}"`);});
+  const base=rosRowProblemBase(items,i,ep);
+  const paraMsg=gone.length?`${gone.join(', ')} — no longer in this episode's Line-Up: delete or rewrite it`:'';
+  return[base,paraMsg].filter(Boolean).join(' · ');
+}
+function rosRowProblemBase(items,i,ep){
+  const it=items[i];
   // COLD START 2: a clip whose story has left the Line-Up (v3.10.450)
   if(it.key==='live_cs_dial'&&Array.isArray(it.prodBlocks)){
     const lo=getLineupOrder(ep);
@@ -8742,7 +8753,8 @@ function rosWysBuildRow(item,i,epNum){
               pIdx++;open=true;
               const tag=(item.paraTags||[])[pIdx]||null;
               const tt=rosParaTagText(item,tag);
-              _scriptHtml+=`<div class="wys-block" data-wys-part="para" data-wys-part-blockid="${pIdx}" style="position:relative">`+(tt?`<div style="font-family:Arial,sans-serif;font-size:8pt;font-weight:bold;color:#7c3aed;margin:2px 0" title="Belongs to — not printed">▸ ${escHtml(tt)}</div>`:(_tagMode==='clip'?`<div style="font-family:Arial,sans-serif;font-size:8pt;color:#c4b5fd;margin:2px 0" title="Right-click to label this paragraph — not printed">▸ no label</div>`:''));
+              const _gone=rosParaTagGone(epNum,tag);
+              _scriptHtml+=`<div class="wys-block" data-wys-part="para" data-wys-part-blockid="${pIdx}" style="position:relative">`+(_gone?`<div style="font-family:Arial,sans-serif;font-size:8pt;font-weight:bold;color:#fff;background:#dc2626;border-radius:3px;padding:1px 6px;margin:2px 0;display:inline-block" title="Not printed — right-click to relabel">⚠ ${escHtml(rosParaTagStoryName(tag))} — no longer in this episode's Line-Up</div>`:tt?`<div style="font-family:Arial,sans-serif;font-size:8pt;font-weight:bold;color:#7c3aed;margin:2px 0" title="Belongs to — not printed">▸ ${escHtml(tt)}</div>`:(_tagMode==='clip'?`<div style="font-family:Arial,sans-serif;font-size:8pt;color:#c4b5fd;margin:2px 0" title="Right-click to label this paragraph — not printed">▸ no label</div>`:''));
             }
             _scriptHtml+=_lineHtml(line);
           } else {
