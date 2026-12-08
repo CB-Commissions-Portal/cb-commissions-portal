@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.459';
+const BUILD_VERSION='3.10.460';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2195,12 +2195,12 @@ function getFiltered(fOverride){
   let list=[...comms];
   if(search){const q=search.toLowerCase();list=list.filter(c=>(c.storyName||'').toLowerCase().includes(q)||(c.shortName||'').toLowerCase().includes(q)||String(c.commNum).includes(q)||(c.producer||'').toLowerCase().includes(q)||(c.presenterVO||'').toLowerCase().includes(q));}
   if(filter_==='paid')list=list.filter(c=>c.approvedForPayment);
-  if(filter_==='unpaid')list=list.filter(c=>!c.approvedForPayment&&!c.decommissioned);
+  if(filter_==='unpaid')list=list.filter(c=>!c.approvedForPayment&&!c.decommissioned&&!c.isInHouse);
   if(filter_==='portal')list=list.filter(c=>c.portal);
   if(filter_==='decom')list=list.filter(c=>c.decommissioned);
   if(filter_==='hold')list=list.filter(c=>c.onHold);
   if(filter_==='inhouse')list=list.filter(c=>c.isInHouse);
-  if(filter_==='ready')list=list.filter(c=>allDel(c)&&!c.approvedForPayment&&!c.decommissioned&&!c.onHold);
+  if(filter_==='ready')list=list.filter(c=>allDel(c)&&!c.approvedForPayment&&!c.decommissioned&&!c.onHold&&!c.isInHouse);
   if(commEpFilter!=='all')list=list.filter(c=>commInEp(c,commEpFilter));
   list.sort((a,b)=>{
     // Rows with no Comm # yet (new/unfinished commissions) always float to the top,
@@ -2719,7 +2719,7 @@ const commEpToggled=new Set();
 function commStatusOf(c){
   if(c.decommissioned)return['decom','DECOMMISSIONED','Decommissioned'];
   if(c.onHold)return['hold','⏸ ON HOLD','On hold'];
-  if(c.approvedForPayment)return['paid','✓ APPROVED FOR PAYMENT','Approved for payment'];
+  if(c.approvedForPayment)return['paid','✓ PAID','Paid — invoice approved for payment'];
   if(c.isInHouse)return['inhouse','IN-HOUSE','In-house production'];
   if(c.storyName&&allDel(c))return['ready','READY FOR PAYMENT','All deliverables in — ready to approve for payment'];
   if(c.storyName)return['pending','PAYMENT PENDING','Not yet approved for payment'];
@@ -2802,7 +2802,7 @@ function commRowHtml(c){
 </tr>`;}
 function commFilterBar(){
   const role=getEffectiveRole();
-  const f=[['all','All'],['ready','Ready for Payment'],['paid','Approved for Payment'],['unpaid','Not Yet Paid'],['portal','On Portal'],['hold','On Hold'],['inhouse','In-House'],['decom','Decommissioned']];
+  const f=[['all','All'],['ready','Ready for Payment'],['paid','Paid'],['unpaid','Not Yet Paid'],['portal','On Portal'],['hold','On Hold'],['inhouse','In-House'],['decom','Decommissioned']];
   return f.map(([v,l])=>{const on=filter===v;const n=getFiltered(v).length;
     return`<button class="comm-pill${on?' on':''}" data-comm-filter="${v}">${l}<span class="n">${n}</span></button>`;}).join('');
 }
@@ -2832,7 +2832,7 @@ function renderCommList(epNums,nextEp){
       const open=commEpToggled.has(g.key)?!defOpen:defOpen;
       const cnt=k=>g.rows.filter(c=>commStatusOf(c)[0]===k).length;
       const chips=[epChip(g.rows.length+(g.rows.length===1?' COMMISSION':' COMMISSIONS'),'grey'),
-        cnt('paid')?epChip('✓ '+cnt('paid')+' APPROVED','green'):'',
+        cnt('paid')?epChip('✓ '+cnt('paid')+' PAID','green'):'',
         cnt('ready')?epChip(cnt('ready')+' READY FOR PAYMENT','blue'):'',
         cnt('pending')?epChip(cnt('pending')+' PENDING','amber'):'',
         cnt('hold')?epChip(cnt('hold')+' ON HOLD','red'):''].join('');
@@ -12000,7 +12000,18 @@ function bindApp(){
   });
 
   // Collect all focusable text inputs for Tab navigation
-  const getTextInputs=()=>Array.from(document.querySelectorAll('.table-outer input.ci, .table-outer input.sc')).filter(i=>i.offsetParent!==null);
+  // Tab stops (v3.10.460): every editable field in the row, left to right — text cells, delivery date, IH / LIC / portal ticks
+  const getTextInputs=()=>Array.from(document.querySelectorAll('.table-outer tr[data-id] input')).filter(i=>!i.disabled&&i.offsetParent!==null&&(i.classList.contains('ci')||i.classList.contains('sc')||i.classList.contains('comm-del-date')||i.classList.contains('cb')));
+  const commTabTo=(from,back)=>{
+    const all=getTextInputs();const next=all[all.indexOf(from)+(back?-1:1)];if(!next)return;
+    next.focus();
+    if(next.classList.contains('ci')||next.classList.contains('sc')){try{next.select();}catch(_e){}}
+    (next.closest('td')||next).scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});
+  };
+  document.querySelectorAll('.table-outer tr[data-id] input.comm-del-date, .table-outer tr[data-id] input.cb').forEach(el=>el.addEventListener('keydown',e=>{
+    if(e.key==='Tab'){e.preventDefault();commTabTo(el,e.shiftKey);}
+    else if(e.key==='Enter'&&el.classList.contains('cb')){e.preventDefault();el.click();}
+  }));
 
   document.querySelectorAll('tr[data-id]').forEach(row=>{
     const id=Number(row.dataset.id);
@@ -12045,14 +12056,7 @@ function bindApp(){
             e.preventDefault();
             // Trigger blur/save on current field first
             inp.dispatchEvent(new Event('blur',{bubbles:false}));
-            const all=getTextInputs();
-            const idx=all.indexOf(inp);
-            const next=all[idx+(e.shiftKey?-1:1)];
-            if(next){
-              next.focus();
-              next.select();
-              next.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});
-            }
+            commTabTo(inp,e.shiftKey);
           }
           if(e.key==='Enter'){
             // If autocomplete dropdown has a selected item, let autocomplete handle it
