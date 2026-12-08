@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.455';
+const BUILD_VERSION='3.10.456';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11237,22 +11237,34 @@ function renderModals(epNums,nextEp){
       const _epNums2=getEpNums();
       // Crew inputs (admin/deputyadmin/operations)
       const _canCrew=_canAdmin||_role==='operations';
+      // ── Layout v3.10.456: wide two-column window, sections as cards ──
+      const _inpSt=(ok,col,mono)=>`width:100%;box-sizing:border-box;margin:0;background:${ok?'#fff':'#f3f4f6'};border:1px solid #d1dae8;border-radius:7px;color:${col||'#111827'};font-size:16px;padding:9px 12px;outline:none;font-family:${mono?"'JetBrains Mono',monospace":'inherit'};${mono?'font-weight:700;':''}${ok?'':'opacity:.7;'}`;
       function _ci(id,field,ph,color){
-        const val=esc(_c[field]||'');
-        const disabled=!canEdit(_role,field);
-        return`<input id="${id}" value="${val}" placeholder="${ph}" ${disabled?'disabled':''} style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:${color||'#111827'};font-size:17px;padding:10px 12px;outline:none;font-family:inherit;box-sizing:border-box${disabled?';opacity:.55':''}">`;
+        const ok=canEdit(_role,field);
+        return`<input id="${id}" value="${esc(_c[field]||'')}" placeholder="${ph}" ${ok?'':'disabled'} style="${_inpSt(ok,color)}">`;
       }
+      const _lab=t=>`<div style="font-size:12px;font-weight:700;color:#6b7280;margin-bottom:5px;letter-spacing:.3px">${t}</div>`;
+      const _hint=t=>`<div style="font-size:12px;color:#9ca3af;margin-top:4px">${t}</div>`;
+      const _card=(title,body,right='')=>`<div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">
+          <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.9px;color:#475569">${title}</div>${right}
+        </div>${body}</div>`;
+      const _chip=(t,st)=>`<span style="font-size:11px;font-weight:800;padding:3px 9px;border-radius:4px;letter-spacing:.5px;white-space:nowrap;${st}">${t}</span>`;
+      const _lblReset='margin:0;text-transform:none;letter-spacing:0';
       // Deliverables
-      const _delHtml=[...DEL_KEYS,...POST_KEYS].map((k,ki)=>{
+      const _dkeys=[...DEL_KEYS,...POST_KEYS],_dlabels=[...DEL_LABELS,...POST_LABELS];
+      let _dDone=0,_dTot=0;
+      const _delHtml=_dkeys.map((k,ki)=>{
         const isIHGrey=((_c.isInHouse||_c.isLicensed)&&k==='callSheets');
         const disabled=!canEdit(_role,k)||isIHGrey;
         const checked=!!_c[k];
-        return`<label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:${checked?'#eff6ff':'#f9fafb'};border:1px solid ${checked?'#93c5fd':'#d1dae8'};border-radius:8px;cursor:${disabled?'default':'pointer'};opacity:${isIHGrey?'.4':'1'}">
-          <input type="checkbox" id="cem-del-${k}" ${checked?'checked':''} ${disabled?'disabled':''} style="width:18px;height:18px;cursor:${disabled?'default':'pointer'};accent-color:#0066CC;flex-shrink:0">
-          <span style="font-size:16px;color:${checked?'#1d4ed8':'#374151'};font-weight:${checked?'700':'500'}">${[...DEL_LABELS,...POST_LABELS][ki]}</span>
+        if(!isIHGrey){_dTot++;if(checked)_dDone++;}
+        return`<label style="${_lblReset};display:flex;align-items:center;gap:9px;padding:9px 12px;background:${checked?'#f0fdf4':'#f8fafc'};border:1px solid ${checked?'#86efac':'#e2e8f0'};border-radius:8px;cursor:${disabled?'default':'pointer'};opacity:${isIHGrey?'.4':'1'}">
+          <input type="checkbox" id="cem-del-${k}" ${checked?'checked':''} ${disabled?'disabled':''} style="width:17px;height:17px;margin:0;cursor:${disabled?'default':'pointer'};accent-color:#16a34a;flex-shrink:0">
+          <span style="font-size:14px;color:${checked?'#15803d':'#374151'};font-weight:${checked?'700':'500'};${POST_KEYS.includes(k)?'':''}">${_dlabels[ki]}</span>
         </label>`;
       }).join('');
-      // Payment section
+      // Payment
       const _paidDisabled=!canEdit(_role,'approvedForPayment')||_c.isInHouse;
       const _paidChecked=!!_c.approvedForPayment;
       const _insertDisabled=!_canAdmin;
@@ -11260,174 +11272,110 @@ function renderModals(epNums,nextEp){
       const _rptLinked=commRepeatEps(_c);
       const _rptEps=[...new Set([..._epNums2.filter(n=>isRepeatContent(n)).map(String),..._rptLinked])]
         .filter(e=>e!==String(_c.broadcastEpisode||'')).sort((a,b)=>a-b);
-      const _rptHtml=_rptEps.length?_rptEps.map(e=>{
+      const _rptHtml=_rptEps.length?`<div style="display:flex;flex-wrap:wrap;gap:8px">${_rptEps.map(e=>{
         const on=_rptLinked.includes(e);
-        return`<label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:${on?'#f1f5f9':'#f9fafb'};border:1px solid ${on?'#94a3b8':'#d1dae8'};border-radius:8px;cursor:${_canAdmin?'pointer':'default'}">
-          <input type="checkbox" class="cem-rpt" data-ep="${e}" ${on?'checked':''} ${_canAdmin?'':'disabled'} style="width:18px;height:18px;accent-color:#475569;flex-shrink:0;cursor:${_canAdmin?'pointer':'default'}">
-          <span style="font-size:16px;color:${on?'#334155':'#374151'};font-weight:${on?'700':'500'}">↺ EP ${e}${resolveDate(Number(e))?' · '+fmtDate(resolveDate(Number(e))):''}${isRepeatContent(e)?'':' <span style="color:#b45309;font-size:13px">(no longer Repeat Content)</span>'}</span>
-        </label>`;}).join('')
-        :`<div style="font-size:15px;color:#9ca3af;font-style:italic">No Repeat Content episodes yet — mark an episode as Pre-Record + Repeat Content in the Episode Register first.</div>`;
-      // Decom section
-      const _decomSection=_c.decommissioned
-        ?`<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-            ${currentRole==='admin'?`<button id="cem-undo-decom" class="btn" style="border-color:#3fb950;color:#3fb950;font-size:16px;padding:8px 20px;font-weight:700">↩ Undo Decommission</button>`:''}
-            <span style="background:#fee2e2;color:#b91c1c;font-size:14px;font-weight:800;padding:4px 12px;border-radius:4px;letter-spacing:.5px;border:1px solid #fca5a5">DECOMMISSIONED</span>
-          </div>
-          <div style="margin-top:12px">
-            <div style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;margin-bottom:6px">Motivation</div>
-            <input id="cem-motivation" value="${esc(_c.decommissionMotivation||'')}" placeholder="Decommission notes…" ${canEdit(_role,'decommissionMotivation')?'':'disabled'} style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#a855f7;font-size:17px;padding:10px 12px;outline:none;font-family:inherit;box-sizing:border-box;font-style:italic">
-          </div>`
-        :`<div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap">
-            ${canEdit(_role,'decommissioned')||_role==='admin'?`<button id="cem-decom-trigger" class="btn danger" style="font-size:16px;padding:8px 20px;font-weight:700;flex-shrink:0">Decommission</button>`:'<span style="font-size:15px;color:#9ca3af;padding:8px 0">No permission to decommission</span>'}
-            <div style="flex:1;min-width:200px">
-              <input id="cem-motivation" value="${esc(_c.decommissionMotivation||'')}" placeholder="Motivation / notes…" ${canEdit(_role,'decommissionMotivation')?'':'disabled'} style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#a855f7;font-size:17px;padding:10px 12px;outline:none;font-family:inherit;box-sizing:border-box;font-style:italic">
+        return`<label style="${_lblReset};display:flex;align-items:center;gap:8px;padding:7px 11px;background:${on?'#f1f5f9':'#f8fafc'};border:1px solid ${on?'#94a3b8':'#e2e8f0'};border-radius:8px;cursor:${_canAdmin?'pointer':'default'}">
+          <input type="checkbox" class="cem-rpt" data-ep="${e}" ${on?'checked':''} ${_canAdmin?'':'disabled'} style="width:16px;height:16px;margin:0;accent-color:#475569;flex-shrink:0;cursor:${_canAdmin?'pointer':'default'}">
+          <span style="font-size:14px;color:${on?'#334155':'#374151'};font-weight:${on?'700':'500'}">↺ EP ${e}${resolveDate(Number(e))?' · '+fmtDate(resolveDate(Number(e))):''}${isRepeatContent(e)?'':' <span style="color:#b45309;font-size:12px">(no longer Repeat Content)</span>'}</span>
+        </label>`;}).join('')}</div>`
+        :`<div style="font-size:14px;color:#9ca3af;font-style:italic">No Repeat Content episodes yet — mark an episode Pre-Record + Repeat Content in the Episode Register first.</div>`;
+      // Status rows (On Hold / Decommission / Previous Season)
+      const _row=(title,desc,ctrl)=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid #f1f5f9">
+        <div style="min-width:0"><div style="font-size:15px;font-weight:700;color:#111827">${title}</div>${desc?`<div style="font-size:12px;color:#9ca3af;margin-top:2px">${desc}</div>`:''}</div>
+        <div style="flex-shrink:0;display:flex;align-items:center;gap:8px">${ctrl}</div></div>`;
+      const _sBtn='font-size:14px;padding:6px 14px;font-weight:700';
+      const _holdCtrl=_canAdmin
+        ?(_c.onHold?`<button id="cem-hold-off" class="btn" style="${_sBtn};border-color:#f97316;color:#f97316">↩ Remove Hold</button>`:`<button id="cem-hold-on" class="btn" style="${_sBtn};border-color:#f97316;color:#f97316">Place On Hold</button>`)
+        :`<span style="font-size:13px;color:#9ca3af">${_c.onHold?'On hold':'Not on hold'} · Admin only</span>`;
+      const _decomCtrl=_c.decommissioned
+        ?(currentRole==='admin'?`<button id="cem-undo-decom" class="btn" style="${_sBtn};border-color:#16a34a;color:#16a34a">↩ Undo Decommission</button>`:_chip('DECOMMISSIONED','background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5'))
+        :(canEdit(_role,'decommissioned')||_role==='admin'?`<button id="cem-decom-trigger" class="btn danger" style="${_sBtn}">Decommission</button>`:'<span style="font-size:13px;color:#9ca3af">No permission</span>');
+      const _prevCtrl=_role==='admin'
+        ?`<label style="${_lblReset};display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#111827;cursor:pointer"><input type="checkbox" id="cem-prev-season" ${_c.prevSeason?'checked':''} style="width:17px;height:17px;margin:0;cursor:pointer"> Previous season</label>`
+        :`<span style="font-size:13px;color:${_c.prevSeason?'#4b5563':'#9ca3af'}">${_c.prevSeason?'Marked':'Not marked'} · Super Admin only</span>`;
+      const _motiv=`<div style="padding-top:11px;border-top:1px solid #f1f5f9">${_lab(_c.decommissioned?'Decommission motivation':'Motivation / notes')}
+        <input id="cem-motivation" value="${esc(_c.decommissionMotivation||'')}" placeholder="${_c.decommissioned?'Why it was decommissioned…':'Motivation / notes…'}" ${canEdit(_role,'decommissionMotivation')?'':'disabled'} style="${_inpSt(canEdit(_role,'decommissionMotivation'),'#7c3aed')};font-style:italic"></div>`;
+      // Header facts
+      const _ep=_c.broadcastEpisode?String(_c.broadcastEpisode):'';
+      const _epDate=_ep?resolveDate(Number(_ep)):'';
+      const _fact=(l,v)=>v?`<span style="white-space:nowrap"><span style="color:#9ca3af;font-weight:700;font-size:11px;letter-spacing:.6px;margin-right:5px">${l}</span><span style="color:#374151;font-weight:600">${esc(String(v))}</span></span>`:'';
+      const _statusChips=[
+        _c.decommissioned?_chip('DECOMMISSIONED','background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5'):'',
+        _c.onHold&&!_c.decommissioned?_chip('ON HOLD','background:#fff7ed;color:#c2410c;border:1px solid #fed7aa'):'',
+        _c.isInHouse?_chip('IN-HOUSE','background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe'):_c.approvedForPayment?_chip('✓ PAID','background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'):_chip('PAYMENT PENDING','background:#fefce8;color:#a16207;border:1px solid #fde68a'),
+        _c.isLicensed?_chip('LICENSED','background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'):'',
+        _c.prevSeason?_chip('PREV SEASON','background:#f3f4f6;color:#4b5563;border:1px solid #d1d5db'):'',
+        commParts(_c)?_chip('✂ 2 PARTS','background:#faf5ff;color:#7c3aed;border:1px solid #c4b5fd'):''
+      ].join('');
+      // Durations
+      const _dE=canEdit(_role,'deliveredDuration'),_pE=canEdit(_role,'paidDuration')&&!_c.isInHouse;
+      const _durInp=(id,field,ok,color)=>`<input id="${id}" value="${esc(String(_c[field]||''))}" placeholder="mm:ss" ${ok?'':'disabled'} style="${_inpSt(ok,color,true)};font-size:18px">`;
+      const _roBox=(v,col)=>`<div style="box-sizing:border-box;background:#f3f4f6;border:1px solid #e2e8f0;border-radius:7px;color:${col};font-size:18px;font-weight:700;padding:9px 12px;font-family:'JetBrains Mono',monospace">${v}</div>`;
+      const _durHtml=`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+        <div>${_lab('Delivered')}${_durInp('cem-del-dur','deliveredDuration',_dE,'#16a34a')}${_hint('Used for the Line-Up total')}</div>
+        <div>${_lab('Paid')}${_c.isInHouse?_roBox('N/A','#9ca3af')+_hint('In-house'):_durInp('cem-paid-dur','paidDuration',_pE,'#0066CC')+_hint(_pE?'Counts on the minutes ticker':'Admin only')}</div>
+        <div>${_lab('Commissioned')}${_roBox(esc(String(_c.commDuration||'—')),'#374151')}${_hint('For reference')}</div>
+      </div>`;
+      // Two parts
+      const _pcE=commParts(_c);const _canP=canEdit(_role,'deliveredDuration');const _pv=k=>_pcE&&_pcE[k]&&rosDurToSecs(_pcE[k])?decToMmSs(rosDurToSecs(_pcE[k])/60):'';
+      const _delSecs=rosDurToSecs(durForCommGlobal(_c));
+      const _partsHtml=`<label title="One commission (one number, one payment, one Music Cue Sheet) that goes out as PART 1 and PART 2 in the same episode. The Studio Script Build gets two inserts and Transcripts get a PART 1 and a PART 2 transcript." style="${_lblReset};display:inline-flex;align-items:center;gap:9px;font-size:15px;font-weight:700;color:#111827;cursor:${_canP?'pointer':'default'}"><input type="checkbox" id="cem-split" ${_pcE?'checked':''} ${_canP?'':'disabled'} style="width:17px;height:17px;margin:0;accent-color:#7c3aed"> This story airs in two parts</label>
+        <div id="cem-parts-box" style="display:${_pcE?'flex':'none'};align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:8px">
+          ${[0,1].map(k=>`<label style="${_lblReset};display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:#5b21b6">PART ${k+1}<input class="cem-part-dur" data-part="${k+1}" value="${esc(_pv(k))}" placeholder="mm:ss" ${_canP?'':'disabled'} style="width:80px;margin:0;font-family:monospace;font-size:15px;padding:5px 7px;border-radius:5px;border:1px solid #c4b5fd;background:#fff;color:#111827"></label>`).join('')}
+          <span id="cem-parts-sum" data-del="${_delSecs||0}" style="font-size:13px;font-weight:700;color:#6b7280"></span>
+        </div>`;
+      // Payment
+      const _payHtml=`<label style="${_lblReset};display:flex;align-items:center;gap:10px;padding:10px 12px;background:${_paidChecked?'#f0fdf4':'#f8fafc'};border:1px solid ${_paidChecked?'#86efac':'#e2e8f0'};border-radius:8px;cursor:${_paidDisabled?'default':'pointer'};margin-bottom:12px">
+          <input type="checkbox" id="cem-paid" ${_paidChecked?'checked':''} ${_paidDisabled?'disabled':''} style="width:17px;height:17px;margin:0;accent-color:#16a34a;cursor:${_paidDisabled?'default':'pointer'}">
+          <span style="font-size:15px;color:${_paidChecked?'#15803d':'#374151'};font-weight:700">Approved for Payment</span>
+          ${_c.isInHouse?'<span style="margin-left:auto;font-size:12px;color:#9ca3af">In-house — not paid</span>':''}
+        </label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <div>${_lab('Insert Cost')}<input id="cem-insert-cost" value="${esc(_c.totalInsertCost||'')}" placeholder="R 0.00" ${_insertDisabled?'disabled':''} style="${_inpSt(!_insertDisabled,'#16a34a')}"></div>
+          <div>${_lab('Episode')}<div id="cem-episode-ro" title="Set in Line-Ups: adding a story to an episode's Line-Up allocates it there" style="box-sizing:border-box;background:#f3f4f6;border:1px solid #e2e8f0;border-radius:7px;color:${_ep?'#b45309':'#9ca3af'};font-size:16px;font-weight:700;padding:9px 12px">${_ep?'EP '+esc(_ep):'— None —'}</div>${_hint('Set in Line-Ups')}</div>
+        </div>`;
+      const _crewRow=(l,id,f)=>`<div style="display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px"><div style="font-size:13px;font-weight:700;color:#6b7280">${l}</div>${_ci(id,f,'Name').replace('padding:9px 12px','padding:7px 12px')}</div>`;
+      const _crewHtml=`<div style="display:flex;flex-direction:column;gap:8px">
+        ${_crewRow('DOP','cem-dop','dop')}${_crewRow('Camera Assistant','cem-ca','ca')}${_crewRow('Editor','cem-editor','editor')}${_crewRow('AFM Op','cem-afm','afm')}
+      </div>`;
+      const _rptIntro=`<div style="font-size:12px;color:#9ca3af;margin:-4px 0 10px">Paid and counted once${_ep?' in EP '+esc(_ep):''}; also shows in the Line-Up, Music Cue Sheets, Transcripts and credits of the ticked episode(s).</div>`;
+      out+=`<div class="modal-overlay" id="cem-overlay"><div class="modal" style="width:min(1240px,96vw);max-width:96vw;max-height:94vh;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:14px">
+        <div style="padding:18px 26px;border-bottom:1px solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-shrink:0;background:#fff">
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <span style="font-family:'JetBrains Mono',monospace;font-size:17px;font-weight:800;color:#0066CC;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px">${esc(String(_c.commNum||'—'))}</span>
+              <span style="font-size:22px;font-weight:900;color:#111827">${esc(_c.storyName||'Untitled')}</span>
+              ${_statusChips}
             </div>
-          </div>
-          ${currentRole==='admin'&&!previewRole?`<div style="margin-top:10px"><button id="cem-delete-comm" class="btn" style="border-color:#f85149;color:#f85149;font-size:14px;padding:5px 14px" title="Permanently delete commission">🗑 Delete Commission</button></div>`:''}`;
-      out+=`<div class="modal-overlay" id="cem-overlay"><div class="modal" style="width:min(820px,96vw);max-height:92vh;display:flex;flex-direction:column;padding:0;overflow:hidden">
-        <div style="padding:18px 24px;border-bottom:1px solid #d1dae8;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
-          <div>
-            <span style="font-size:18px;font-weight:800;color:#111827">${esc(String(_c.commNum||''))}</span>
-            ${_c.storyName?`<span style="font-size:16px;color:#6b7280;margin-left:12px">· ${esc(_c.storyName)}</span>`:''}
-            ${_c.decommissioned?'<span style="background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:800;padding:2px 8px;border-radius:3px;margin-left:10px;letter-spacing:.5px;border:1px solid #fca5a5">DECOM</span>':''}
-            ${_c.onHold&&!_c.decommissioned?'<span style="background:#fff7ed;color:#c2410c;font-size:12px;font-weight:800;padding:2px 8px;border-radius:3px;margin-left:10px;letter-spacing:.5px;border:1px solid #fed7aa">ON HOLD</span>':''}
-            ${_c.prevSeason?'<span style="background:#f3f4f6;color:#4b5563;font-size:12px;font-weight:800;padding:2px 8px;border-radius:3px;margin-left:10px;letter-spacing:.5px;border:1px solid #d1d5db">PREV SEASON</span>':''}
+            <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:14px">
+              ${_fact('EPISODE',_ep?`EP ${_ep}${_epDate?' · '+fmtDate(_epDate):''}`:'')}${_fact('PRODUCER',_c.producer)}${_fact('PRESENTER',_c.presenterVO)}${_fact('DELIVERY',_c.deliveryDate?fmtDate(_c.deliveryDate):'')}
+            </div>
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0">
-            ${tab!=='commissions'?`<button id="cem-go-list" class="btn" title="Open the Commission List, searched to this commission" style="font-size:14px;padding:6px 14px;font-weight:700;border-color:#388bfd;color:#0066CC">Go to Commission List →</button>`:''}
-            <button id="cem-close" class="btn" style="font-size:15px;padding:6px 16px;flex-shrink:0">✕ Close</button>
+            ${tab!=='commissions'?`<button id="cem-go-list" class="btn" title="Open the Commission List, searched to this commission" style="font-size:14px;padding:7px 14px;font-weight:700;border-color:#388bfd;color:#0066CC">Go to Commission List →</button>`:''}
+            <button id="cem-close" class="btn" style="font-size:14px;padding:7px 14px">✕ Close</button>
           </div>
         </div>
-        <div style="overflow-y:auto;flex:1;padding:24px;display:flex;flex-direction:column;gap:28px">
-
-          <!-- Crew -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">Crew</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-              <div>
-                <div style="font-size:13px;color:#6b7280;margin-bottom:5px;font-weight:600">DOP</div>
-                ${_ci('cem-dop','dop','Director of Photography')}
-              </div>
-              <div>
-                <div style="font-size:13px;color:#6b7280;margin-bottom:5px;font-weight:600">Camera Assistant</div>
-                ${_ci('cem-ca','ca','Camera Assistant')}
-              </div>
-              <div>
-                <div style="font-size:13px;color:#6b7280;margin-bottom:5px;font-weight:600">Editor</div>
-                ${_ci('cem-editor','editor','Editor')}
-              </div>
-              <div>
-                <div style="font-size:13px;color:#6b7280;margin-bottom:5px;font-weight:600">AFM Op</div>
-                ${_ci('cem-afm','afm','AFM Operator')}
-              </div>
+        <div style="overflow-y:auto;flex:1;padding:16px 26px;background:#f1f5f9">
+          <div style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start">
+            <div style="display:flex;flex-direction:column;gap:14px">
+              ${_card('Durations',_durHtml)}
+              ${_card('Broadcast in Two Parts',_partsHtml)}
+              ${_card('Deliverables',`<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${_delHtml}</div>`,`<span style="font-size:12px;font-weight:800;color:${_dDone===_dTot?'#16a34a':'#6b7280'}">${_dDone} / ${_dTot} done</span>`)}
+              ${_card('Crew',_crewHtml)}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:14px">
+              ${_card('Payment',_payHtml)}
+              ${_card('Repeat in Episode',_rptIntro+_rptHtml)}
+              ${_card('Status',`<div style="margin-top:-11px">${_row('On Hold','Parked — listed under Inserts on Hold in Line-Ups',_holdCtrl)}${_row('Decommission',_c.decommissioned?'This commission has been decommissioned':'Cancel this commission (needs a motivation)',_decomCtrl)}${_row('Previous Season','Aired in an earlier season; can still go in a repeat episode',_prevCtrl)}</div>${_motiv}`)}
             </div>
           </div>
-
-          <!-- Deliverables -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">Deliverables</div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px">
-              ${_delHtml}
-            </div>
-          </div>
-
-          <!-- Payment -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">Payment</div>
-            <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
-              <label style="display:flex;align-items:center;gap:10px;cursor:${_paidDisabled?'default':'pointer'}">
-                <input type="checkbox" id="cem-paid" ${_paidChecked?'checked':''} ${_paidDisabled?'disabled':''} style="width:18px;height:18px;accent-color:#388bfd;cursor:${_paidDisabled?'default':'pointer'}">
-                <span style="font-size:17px;color:${_paidChecked?'#1d4ed8':'#374151'};font-weight:${_paidChecked?'700':'500'}">Approved for Payment</span>
-              </label>
-              <div style="display:flex;flex-direction:column;gap:5px">
-                <div style="font-size:13px;color:#6b7280;font-weight:600">Insert Cost</div>
-                <input id="cem-insert-cost" value="${esc(_c.totalInsertCost||'')}" placeholder="R 0.00" ${_insertDisabled?'disabled':''} style="width:140px;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#3fb950;font-size:17px;padding:10px 12px;outline:none;font-family:inherit${_insertDisabled?';opacity:.45':''}">
-              </div>
-              <div style="display:flex;flex-direction:column;gap:5px">
-                <div style="font-size:13px;color:#6b7280;font-weight:600">Episode Allocation</div>
-                <div id="cem-episode-ro" title="Set in Line-Ups: adding a story to an episode's Line-Up allocates it there" style="background:#f3f4f6;border:1px solid #d1dae8;border-radius:6px;color:${_c.broadcastEpisode?'#b45309':'#9ca3af'};font-size:17px;font-weight:700;padding:10px 12px;min-width:110px">${_c.broadcastEpisode?'Ep '+esc(String(_c.broadcastEpisode)):'— None —'}</div>
-                <div style="font-size:12px;color:#6b7280">Set in Line-Ups</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Durations (v3.10.454) — same fields as the Commission List's Del Dur / Paid Dur columns -->
-          ${(()=>{const _dE=canEdit(_role,'deliveredDuration'),_pE=canEdit(_role,'paidDuration')&&!_c.isInHouse;
-            const _inp=(id,field,ok,color)=>`<input id="${id}" value="${esc(String(_c[field]||''))}" placeholder="mm:ss" ${ok?'':'disabled'} style="width:140px;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:${color};font-size:17px;font-weight:700;padding:10px 12px;outline:none;font-family:'JetBrains Mono',monospace${ok?'':';opacity:.55'}">`;
-            return`<div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">Durations</div>
-            <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
-              <div style="display:flex;flex-direction:column;gap:5px">
-                <div style="font-size:13px;color:#6b7280;font-weight:600">Delivered Duration</div>
-                ${_inp('cem-del-dur','deliveredDuration',_dE,'#16a34a')}
-                <div style="font-size:12px;color:#6b7280">Used for the Line-Up total</div>
-              </div>
-              <div style="display:flex;flex-direction:column;gap:5px">
-                <div style="font-size:13px;color:#6b7280;font-weight:600">Paid Duration</div>
-                ${_c.isInHouse?`<div style="background:#f3f4f6;border:1px solid #d1dae8;border-radius:6px;color:#9ca3af;font-size:17px;font-weight:700;padding:10px 12px;width:140px;box-sizing:border-box">N/A</div><div style="font-size:12px;color:#6b7280">In-house</div>`:_inp('cem-paid-dur','paidDuration',_pE,'#0066CC')}
-              </div>
-              <div style="display:flex;flex-direction:column;gap:5px">
-                <div style="font-size:13px;color:#6b7280;font-weight:600">Commissioned</div>
-                <div style="background:#f3f4f6;border:1px solid #d1dae8;border-radius:6px;color:#374151;font-size:17px;font-weight:700;padding:10px 12px;min-width:110px;font-family:'JetBrains Mono',monospace">${esc(String(_c.commDuration||'—'))}</div>
-                <div style="font-size:12px;color:#6b7280">For reference</div>
-              </div>
-            </div>
-          </div>`;})()}
-
-          <!-- Broadcast in two parts (v3.10.449 — moved here from Line-Ups) -->
-          ${(()=>{const _pcE=commParts(_c);const _canP=canEdit(_role,'deliveredDuration');const _v=k=>_pcE&&_pcE[k]&&rosDurToSecs(_pcE[k])?decToMmSs(rosDurToSecs(_pcE[k])/60):'';
-            const _del=rosDurToSecs(durForCommGlobal(_c));
-            return`<div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:4px">Broadcast in Two Parts</div>
-            <div style="font-size:14px;color:#6b7280;margin-bottom:12px">One commission (one number, one payment, one Music Cue Sheet) that goes out as PART 1 and PART 2 in the same episode. The Studio Script Build gets two inserts and Transcripts get a PART 1 and a PART 2 transcript.</div>
-            <label style="display:inline-flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#111827;cursor:${_canP?'pointer':'default'}"><input type="checkbox" id="cem-split" ${_pcE?'checked':''} ${_canP?'':'disabled'} style="width:18px;height:18px;accent-color:#7c3aed"> This story airs in two parts</label>
-            <div id="cem-parts-box" style="display:${_pcE?'flex':'none'};align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:6px">
-              ${[0,1].map(k=>`<label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;color:#5b21b6">PART ${k+1}<input class="cem-part-dur" data-part="${k+1}" value="${esc(_v(k))}" placeholder="mm:ss" ${_canP?'':'disabled'} style="width:80px;font-family:monospace;font-size:15px;padding:5px 7px;border-radius:4px;border:1px solid #c4b5fd;background:#fff;color:#111827"></label>`).join('')}
-              <span id="cem-parts-sum" data-del="${_del||0}" style="font-size:13px;font-weight:700;color:#6b7280"></span>
-            </div>
-          </div>`;})()}
-
-          <!-- Repeat airings -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:4px">Repeat In Episode</div>
-            <div style="font-size:14px;color:#6b7280;margin-bottom:12px">The story stays allocated to ${_c.broadcastEpisode?'EP '+esc(String(_c.broadcastEpisode)):'its episode'} (paid and counted there once) and also appears in the Line-Up, Music Cue Sheets, Transcripts and credits of the ticked repeat episode(s).</div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">${_rptHtml}</div>
-          </div>
-
-          <!-- Decommission -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">Decommission</div>
-            ${_decomSection}
-          </div>
-
-          <!-- On Hold -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">On Hold</div>
-            ${(_role==='admin'||_role==='deputyadmin')
-              ? _c.onHold
-                ? `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-                    <button id="cem-hold-off" class="btn" style="border-color:#f97316;color:#f97316;font-size:16px;padding:8px 20px;font-weight:700">↩ Remove Hold</button>
-                    <span style="background:#fff7ed;color:#c2410c;font-size:14px;font-weight:800;padding:4px 12px;border-radius:4px;letter-spacing:.5px;border:1px solid #fed7aa">ON HOLD</span>
-                  </div>`
-                : `<button id="cem-hold-on" class="btn" style="border-color:#f97316;color:#f97316;font-size:16px;padding:8px 20px;font-weight:700">Place On Hold</button>`
-              : '<span style="font-size:15px;color:#9ca3af;padding:8px 0">No permission to change hold status</span>'
-            }
-          </div>
-
-          <!-- Previous Season -->
-          <div>
-            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:4px">Previous Season</div>
-            <div style="font-size:14px;color:#6b7280;margin-bottom:12px">Story aired in a previous season. Hidden from Inserts in Production on Line-Ups, but still available to add to a repeat episode.</div>
-            ${_role==='admin'
-              ? `<label style="display:inline-flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#111827;cursor:pointer"><input type="checkbox" id="cem-prev-season" ${_c.prevSeason?'checked':''} style="width:18px;height:18px;cursor:pointer"> Previous season story</label>`
-              : `<span style="font-size:15px;color:${_c.prevSeason?'#4b5563':'#9ca3af'};padding:8px 0">${_c.prevSeason?'Marked as previous season':'Not marked'} · Super Admin only</span>`
-            }
-          </div>
-
         </div>
-        <div style="padding:16px 24px;border-top:1px solid #d1dae8;display:flex;justify-content:flex-end;gap:12px;flex-shrink:0">
-          <button id="cem-close-2" class="btn" style="font-size:16px;padding:8px 22px">Close</button>
-          <button id="cem-save" class="btn primary" style="font-size:16px;padding:8px 28px;font-weight:800">💾 Save Changes</button>
+        <div style="padding:14px 26px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:12px;flex-shrink:0;background:#fff">
+          ${currentRole==='admin'&&!previewRole&&!_c.decommissioned?`<button id="cem-delete-comm" class="btn" style="border-color:#f85149;color:#f85149;font-size:13px;padding:6px 12px" title="Permanently delete commission">🗑 Delete Commission</button>`:''}
+          <span style="margin-left:auto;font-size:13px;color:#9ca3af">Changes are kept when you click Save</span>
+          <button id="cem-close-2" class="btn" style="font-size:15px;padding:8px 20px">Close</button>
+          <button id="cem-save" class="btn primary" style="font-size:15px;padding:8px 26px;font-weight:800">💾 Save Changes</button>
         </div>
       </div></div>`;
     }
