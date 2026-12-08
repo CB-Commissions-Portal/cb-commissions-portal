@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.453';
+const BUILD_VERSION='3.10.454';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11337,6 +11337,29 @@ function renderModals(epNums,nextEp){
             </div>
           </div>
 
+          <!-- Durations (v3.10.454) — same fields as the Commission List's Del Dur / Paid Dur columns -->
+          ${(()=>{const _dE=canEdit(_role,'deliveredDuration'),_pE=canEdit(_role,'paidDuration')&&!_c.isInHouse;
+            const _inp=(id,field,ok,color)=>`<input id="${id}" value="${esc(String(_c[field]||''))}" placeholder="mm:ss" ${ok?'':'disabled'} style="width:140px;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:${color};font-size:17px;font-weight:700;padding:10px 12px;outline:none;font-family:'JetBrains Mono',monospace${ok?'':';opacity:.55'}">`;
+            return`<div>
+            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:12px">Durations</div>
+            <div style="display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start">
+              <div style="display:flex;flex-direction:column;gap:5px">
+                <div style="font-size:13px;color:#6b7280;font-weight:600">Delivered Duration</div>
+                ${_inp('cem-del-dur','deliveredDuration',_dE,'#16a34a')}
+                <div style="font-size:12px;color:#6b7280">Used for the Line-Up total</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px">
+                <div style="font-size:13px;color:#6b7280;font-weight:600">Paid Duration</div>
+                ${_c.isInHouse?`<div style="background:#f3f4f6;border:1px solid #d1dae8;border-radius:6px;color:#9ca3af;font-size:17px;font-weight:700;padding:10px 12px;width:140px;box-sizing:border-box">N/A</div><div style="font-size:12px;color:#6b7280">In-house</div>`:_inp('cem-paid-dur','paidDuration',_pE,'#0066CC')}
+              </div>
+              <div style="display:flex;flex-direction:column;gap:5px">
+                <div style="font-size:13px;color:#6b7280;font-weight:600">Commissioned</div>
+                <div style="background:#f3f4f6;border:1px solid #d1dae8;border-radius:6px;color:#374151;font-size:17px;font-weight:700;padding:10px 12px;min-width:110px;font-family:'JetBrains Mono',monospace">${esc(String(_c.commDuration||'—'))}</div>
+                <div style="font-size:12px;color:#6b7280">For reference</div>
+              </div>
+            </div>
+          </div>`;})()}
+
           <!-- Broadcast in two parts (v3.10.449 — moved here from Line-Ups) -->
           ${(()=>{const _pcE=commParts(_c);const _canP=canEdit(_role,'deliveredDuration');const _v=k=>_pcE&&_pcE[k]&&rosDurToSecs(_pcE[k])?decToMmSs(rosDurToSecs(_pcE[k])/60):'';
             const _del=rosDurToSecs(durForCommGlobal(_c));
@@ -12065,6 +12088,7 @@ function bindApp(){
       if(secs.some(x=>!x)){sum.textContent="Type each part's length";sum.style.color='#dc2626';}
       else if(del&&Math.abs(tot-del)>5){sum.textContent=`⚠ Parts add up to ${decToMmSs(tot/60)} — delivered is ${decToMmSs(del/60)}`;sum.style.color='#b45309';}
       else{sum.textContent=`Total ${decToMmSs(tot/60)}`;sum.style.color='#6b7280';}};
+    document.getElementById('cem-del-dur')?.addEventListener('input',e=>{if(!sum)return;const raw=String(e.target.value||'').trim();sum.dataset.del=rosDurToSecs(raw.includes(':')?raw:(raw?raw+':00':''))||0;upd();});
     if(sp&&box){sp.addEventListener('change',()=>{box.style.display=sp.checked?'flex':'none';upd();});document.querySelectorAll('.cem-part-dur').forEach(inp=>inp.addEventListener('input',upd));upd();}}
   document.getElementById('cem-hold-on')?.addEventListener('click',()=>{if(commEditModal===null)return;const id=commEditModal;updateComm(id,'onHold',true);commEditModal=null;render();});
   document.getElementById('cem-hold-off')?.addEventListener('click',()=>{if(commEditModal===null)return;const id=commEditModal;updateComm(id,'onHold',false);commEditModal=null;render();});
@@ -12079,6 +12103,9 @@ function bindApp(){
     ['dop','ca','editor','afm'].forEach(f=>{
       if(canEdit(role,f)){const el=document.getElementById('cem-'+f);if(el)updateComm(id,f,el.value.trim());}
     });
+    // Durations (v3.10.454) — saved as typed, same as the Commission List columns
+    if(canEdit(role,'deliveredDuration')){const el=document.getElementById('cem-del-dur');if(el&&el.value.trim()!==String(c.deliveredDuration||''))updateComm(id,'deliveredDuration',el.value.trim());}
+    if(canEdit(role,'paidDuration')&&!c.isInHouse){const el=document.getElementById('cem-paid-dur');if(el&&el.value.trim()!==String(c.paidDuration||''))updateComm(id,'paidDuration',el.value.trim());}
     // Deliverables
     let anyDelChanged=false;
     [...DEL_KEYS,...POST_KEYS].forEach(k=>{
