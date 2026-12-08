@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.452';
+const BUILD_VERSION='3.10.453';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3016,7 +3016,7 @@ return`<tr data-ep-row="${s.id}">
 <td style="text-align:center;vertical-align:middle;white-space:nowrap">
   <span style="color:#e3b341;font-weight:700;font-size:13px" title="Insert order — set from the Line-Ups tab">${idx+1}</span>
 </td>
-<td class="story" style="font-weight:600;color:#111827;font-size:16px;white-space:normal">${esc(s.storyName||'')} ${repeatTag(s,ep)}</td>
+<td class="story" style="font-weight:600;color:#111827;font-size:16px;white-space:normal">${commPeek(s,esc(s.storyName||''))} ${repeatTag(s,ep)}</td>
 <td style="text-align:right;font-family:'JetBrains Mono',monospace;color:#0066CC;font-size:15px">${s.commNum}</td>
 <td style="text-align:right">
   ${dd ? (s.isInHouse ? `<span class="dur am">${fmtHMS(dd)}</span>` : `<span class="dur gr">${fmtHMS(dd)}</span>`) : '—'}
@@ -8228,7 +8228,7 @@ function renderRunOfShow(){
       const cnNow=rosRowCommNum(items,i);
       const cNow=rosFindComm(cnNow);
       if(item.key==='live_link_ins'){
-        v2Content=`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'};font-style:${cNow?'normal':'italic'}">${esc(cNow?.storyName||'—')}</span><div style="font-size:12px;color:#9ca3af;margin-top:3px">Follows the insert below</div>${problemHtml}</div>`;
+        v2Content=`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'};font-style:${cNow?'normal':'italic'}">${cNow?commPeek(cNow,esc(cNow.storyName||String(cnNow))):'—'}</span><div style="font-size:12px;color:#9ca3af;margin-top:3px">Follows the insert below</div>${problemHtml}</div>`;
       } else {
         const opts=getLineupOrderedComms(epNum);
         const usedByIns=new Set(items.filter((it,k)=>k!==i&&it.type==='insert'&&it.commNum).map(it=>String(it.commNum)));
@@ -8244,8 +8244,8 @@ function renderRunOfShow(){
               <option value="" ${!cnNow&&!item.noStory?'selected':''}>— Choose story —</option>
               ${flagKey?`<option value="__none" ${!cnNow&&item.noStory?'selected':''}>Not about a story</option>`:''}
               ${optHtml}${orphan}
-            </select>${problemHtml}</div>`
-          :`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'}">${esc(cNow?.storyName||(item.noStory?'Not about a story':'—'))}</span>${problemHtml}</div>`;
+            </select>${cNow&&canPeekComm()?`<div style="margin-top:5px;font-size:13px">${commPeek(cNow,`<span style="color:#0066CC;font-weight:600">📋 Open commission ${esc(String(cNow.commNum||''))}</span>`)}</div>`:''}${problemHtml}</div>`
+          :`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'}">${cNow?commPeek(cNow,esc(cNow.storyName||String(cnNow))):(item.noStory?'Not about a story':'—')}</span>${problemHtml}</div>`;
       }
     }
     const contentCell=v2Content!==null?v2Content:item.type!=='fixed'&&item.type!=='break'
@@ -8445,6 +8445,8 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
   const _hdr=(label)=>`<div style="padding:6px 16px 4px;font-size:11px;font-weight:800;color:#9ca3af;text-transform:uppercase;letter-spacing:.5px">${esc(label)}</div>`;
   const _sep=()=>`<div style="border-top:1px solid #e5e7eb;margin:4px 0"></div>`;
   let html='';
+  {const _cn=rosRowCommNum(rosData[String(epNum)]?.items||[],itemIdx);const _c=_cn?rosFindComm(_cn):null;
+    if(_c&&canPeekComm())html+=`<div class="wys-menu-item comm-peek" data-comm-id="${esc(String(_c.id))}" style="padding:9px 16px;font-size:14px;cursor:pointer;color:#0066CC;font-weight:700;white-space:nowrap" onmouseover="this.style.background='#eff6ff'" onmouseout="this.style.background=''">📋 Open commission ${esc(String(_c.commNum||''))} — ${esc(_c.storyName||'')}</div>${_sep()}`;}
   if(col==='production'){
     const _blockLabels={screen:'Screen Info',cgen:'CGEN',storyTitle:'Story Title',note:'Note'};
     const _srcOpt=(action,id,val,cur)=>`<div class="wys-menu-item" data-wys-menu-action="${action}" data-wys-menu-blockid2="${esc(id)}" data-wys-src="${esc(val)}" style="padding:7px 16px;font-size:13px;cursor:pointer;white-space:nowrap;${cur===val?'background:#eff6ff;font-weight:700;color:#0066CC':'color:#111827'}" onmouseover="this.style.background='#f3f4f6'" onmouseout="this.style.background='${cur===val?'#eff6ff':'transparent'}'">${cur===val?'✓ ':''}${esc(val||'— to be allocated —')}</div>`;
@@ -10841,7 +10843,7 @@ function renderLineups(epNums){
             <button class="lu-move-dn" data-ep="${ep}" data-idx="${idx}" ${idx===items.length-1?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===items.length-1?'default':'pointer'};font-size:11px;line-height:1;border-radius:0 0 3px 3px;padding:0;opacity:${idx===items.length-1?'.3':'1'}" title="Move down">▼</button>
           </div>`:`<span style="color:#e3b341;font-weight:700;font-size:13px;width:20px;text-align:center;flex-shrink:0">${idx+1}</span>`}
           <span style="font-size:16px;font-weight:900;color:${past?'#b91c1c':'#0066CC'};width:60px;font-family:monospace;flex-shrink:0">${esc(String(item.commNum))}</span>
-          <span style="font-size:16px;font-weight:700;color:${past?'#7f1d1d':'#111827'};flex:1;min-width:100px">${esc(c?.storyName||String(item.commNum))}${isRepeatAiring(c,ep)?' '+repeatTag(c,ep,10):''}${c?.isLicensed?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#dcfce7;color:#16a34a;padding:1px 4px;border-radius:2px;vertical-align:middle">LIC</span>':''}${c?.isInHouse?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#eff6ff;color:#6b7280;padding:1px 4px;border-radius:2px;vertical-align:middle">IH</span>':''}${c?.onHold?'<span style="margin-left:5px;font-size:11px;font-weight:800;background:#fff7ed;color:#f97316;padding:1px 5px;border-radius:2px;border:1px solid #fed7aa;vertical-align:middle">ON HOLD</span>':''}</span>
+          <span style="font-size:16px;font-weight:700;color:${past?'#7f1d1d':'#111827'};flex:1;min-width:100px">${commPeek(getCommGlobal(item.commNum),esc(c?.storyName||String(item.commNum)))}${isRepeatAiring(c,ep)?' '+repeatTag(c,ep,10):''}${c?.isLicensed?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#dcfce7;color:#16a34a;padding:1px 4px;border-radius:2px;vertical-align:middle">LIC</span>':''}${c?.isInHouse?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#eff6ff;color:#6b7280;padding:1px 4px;border-radius:2px;vertical-align:middle">IH</span>':''}${c?.onHold?'<span style="margin-left:5px;font-size:11px;font-weight:800;background:#fff7ed;color:#f97316;padding:1px 5px;border-radius:2px;border:1px solid #fed7aa;vertical-align:middle">ON HOLD</span>':''}</span>
           <span style="font-size:13px;color:#6b7280;min-width:70px">${esc(c?.presenterVO||'')}</span>
           <span style="font-size:13px;color:#6b7280;min-width:70px">${esc(c?.producer||'')}</span>
           <span style="font-size:13px;font-family:monospace;color:${isDelivered?'#16a34a':'#6b7280'};min-width:50px;text-align:right" title="${isDelivered?'Delivered':'Commissioned'}">${decToMmSs(toDecimalMins(dur))}${isDelivered?' ✓':''}</span>
@@ -11277,7 +11279,10 @@ function renderModals(epNums,nextEp){
             ${_c.onHold&&!_c.decommissioned?'<span style="background:#fff7ed;color:#c2410c;font-size:12px;font-weight:800;padding:2px 8px;border-radius:3px;margin-left:10px;letter-spacing:.5px;border:1px solid #fed7aa">ON HOLD</span>':''}
             ${_c.prevSeason?'<span style="background:#f3f4f6;color:#4b5563;font-size:12px;font-weight:800;padding:2px 8px;border-radius:3px;margin-left:10px;letter-spacing:.5px;border:1px solid #d1d5db">PREV SEASON</span>':''}
           </div>
-          <button id="cem-close" class="btn" style="font-size:15px;padding:6px 16px;flex-shrink:0">✕ Close</button>
+          <div style="display:flex;gap:8px;flex-shrink:0">
+            ${tab!=='commissions'?`<button id="cem-go-list" class="btn" title="Open the Commission List, searched to this commission" style="font-size:14px;padding:6px 14px;font-weight:700;border-color:#388bfd;color:#0066CC">Go to Commission List →</button>`:''}
+            <button id="cem-close" class="btn" style="font-size:15px;padding:6px 16px;flex-shrink:0">✕ Close</button>
+          </div>
         </div>
         <div style="overflow-y:auto;flex:1;padding:24px;display:flex;flex-direction:column;gap:28px">
 
@@ -14300,6 +14305,35 @@ document.addEventListener('change',function luSlugChange(e){
   render();
 });
 // Helper for global handler (can't call inner renderLineups functions from outside)
+// ── Open a commission from anywhere (v3.10.453) ── clicking a story name in Line-Ups, the Episode
+// Register or the Studio Script Build pops up EDIT COMMISSION over the page you're on. Rights are the
+// same as in the Commission List; roles that can't open the Commission List just see plain text.
+function canPeekComm(){return!['afm','transcripts'].includes(getEffectiveRole());}
+function commPeek(c,inner){
+  if(!c||c.id==null||!canPeekComm())return inner;
+  return`<span class="comm-peek" data-comm-id="${esc(String(c.id))}" title="Open commission ${esc(String(c.commNum||''))} — check its details without leaving this page" style="cursor:pointer;text-decoration:underline dotted #94a3b8;text-underline-offset:3px">${inner}</span>`;
+}
+function openCommPeek(id){
+  const c=comms.find(x=>String(x.id)===String(id));
+  if(!c){showToast('That commission could not be found',true);return;}
+  // Studio Script Build table: keep anything typed but not yet saved before the page redraws
+  if(tab==='ros'&&rosCurrentEp&&!rosEpModal&&!rosWysActive&&!rosExportActive){try{rosFlushDomToItems(rosGetCurrentItems());}catch(_e){}}
+  rosWysMenu=null;
+  commEditModal=c.id;render();
+}
+document.addEventListener('click',function commPeekClick(e){
+  const el=e.target.closest&&e.target.closest('.comm-peek');
+  if(!el)return;
+  e.preventDefault();e.stopPropagation();
+  openCommPeek(el.dataset.commId);
+},true);
+document.addEventListener('click',function commPeekGoList(e){
+  if(e.target.id!=='cem-go-list'||commEditModal===null)return;
+  const c=comms.find(x=>x.id===commEditModal);
+  search=c?String(c.commNum||c.storyName||''):'';filter='all';commEpFilter='all';
+  tab='commissions';render();
+});
+
 function getCommGlobal(cn){return comms.find(c=>String(c.commNum)===String(cn))||null;}
 function durForCommGlobal(c){if(!c)return'';return c.deliveredDuration||c.commDuration||'';}
 
