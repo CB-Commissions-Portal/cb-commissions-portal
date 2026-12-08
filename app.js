@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.449';
+const BUILD_VERSION='3.10.450';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -8051,8 +8051,25 @@ function rosDefaultStoryFor(key,items,ep){
   return null;
 }
 // What still needs attention on a v2 row (shown in red in Run of Show)
+// v3.10.450: where each linked Insert row SHOULD be by the Line-Up. The Line-Up's inserts (parts
+// counted separately), limited to the ones that are in the script, laid over the script's insert rows
+// in script order: result[rowIdx] = {cn,part} expected at that row.
+function rosInsertOrderExpected(items,ep){
+  const order=getLineupOrder(ep);const key=(cn,pt)=>String(cn)+'|'+(Number(pt)||0);
+  const rows=[];items.forEach((x,k)=>{if(x&&x.v2&&x.key==='insert'&&x.commNum&&order.includes(String(x.commNum)))rows.push(k);});
+  const have=new Set(rows.map(k=>key(items[k].commNum,items[k].part)));
+  const slots=getLineupInsertSlots(ep).filter(sl=>have.has(key(sl.c.commNum,sl.part)));
+  const out={};rows.forEach((k,n)=>{if(slots[n])out[k]={cn:String(slots[n].c.commNum),part:slots[n].part,c:slots[n].c};});
+  return out;
+}
 function rosRowProblem(items,i,ep){
   const it=items[i];if(!it||!it.v2)return'';
+  // COLD START 2: a clip whose story has left the Line-Up (v3.10.450)
+  if(it.key==='live_cs_dial'&&Array.isArray(it.prodBlocks)){
+    const lo=getLineupOrder(ep);
+    const gone=it.prodBlocks.filter(b=>b.kind==='vt'&&b.auto==='cs'&&b.commNum&&rosFindComm(b.commNum)&&!lo.includes(String(b.commNum)));
+    if(gone.length)return`Cold Start clip ${gone.map(b=>b.slug||'CS').join(', ')}: ${gone.length>1?'these stories are':'this story is'} no longer in this episode's Line-Up — remove the clip or choose another story`;
+  }
   const cn=rosRowCommNum(items,i);
   const inLineup=cn&&getLineupOrder(ep).includes(String(cn));
   if(it.key==='live_link_ins')return cn?(inLineup?'':'The insert below is not in this episode\'s Line-Up'):'No insert below this link';
@@ -8062,6 +8079,11 @@ function rosRowProblem(items,i,ep){
   if(cn&&!rosFindComm(cn))return'This story no longer exists';
   if(cn&&!inLineup)return'This story is no longer in this episode\'s Line-Up';
   if(it.key==='insert'&&it.part&&items.some((x,k)=>k!==i&&x&&x.key==='insert'&&String(x.commNum)===String(cn)&&Number(x.part)===Number(it.part)))return`PART ${it.part} is in the script twice`;
+  // Insert order differs from the Line-Up (v3.10.450) — rows never move by themselves
+  if(it.key==='insert'&&cn&&inLineup){
+    const e=rosInsertOrderExpected(items,ep)[i];
+    if(e&&!(e.cn===String(cn)&&(Number(e.part)||0)===(Number(it.part)||0)))return`Not in Line-Up order — the Line-Up has "${e.c.storyName||e.cn}${e.part?' PART '+e.part:''}" here. Move the rows with ▲▼`;
+  }
   return'';
 }
 
