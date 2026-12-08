@@ -168,6 +168,55 @@ function epFlagBadges(ep,size=12){
   return(isPreRecordEp(ep)?`<span style="${b};background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd">● PRE-RECORD</span>`:'')
     +(isRepeatContent(ep)?`<span style="${b};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ REPEAT CONTENT</span>`:'');
 }
+// ── Shared episode-row look (v3.10.458) — same optics as Line-Ups / Studio Script Build ──
+function epIsPastDate(ep){const d=resolveDate(Number(ep));return!!(d&&d<new Date().toISOString().split('T')[0]);}
+// Episode colours (v3.10.458): aired = GREEN, next to air = RED, still to come = BLUE
+const EP_PAL={
+  aired:   {card:'#f0fdf4',head:'#dcfce7',border:'#86efac',accent:'#15803d',sub:'#15803d',label:'#16a34a',strong:'#166534',track:'#bbf7d0'},
+  next:    {card:'#fff5f5',head:'#fecaca',border:'#fca5a5',accent:'#b91c1c',sub:'#b91c1c',label:'#b91c1c',strong:'#b91c1c',track:'#fca5a5'},
+  upcoming:{card:'#ffffff',head:'#eff6ff',border:'#bfdbfe',accent:'#0066CC',sub:'#6b7280',label:'#9ca3af',strong:'#0066CC',track:'#dbeafe'}};
+function epNextToAir(){
+  const now=Date.now();const c=window._epNextCache;if(c&&now-c.t<400)return c.v;
+  const today=new Date().toISOString().split('T')[0];let best=null,bd=null;
+  getEpNums().forEach(n=>{const d=resolveDate(Number(n));if(d&&d>=today&&(bd===null||d<bd)){best=Number(n);bd=d;}});
+  window._epNextCache={t:now,v:best};return best;
+}
+function epPhase(ep){if(epIsPastDate(ep))return'aired';return epNextToAir()===Number(ep)?'next':'upcoming';}
+function epPal(ep){return EP_PAL[epPhase(ep)];}
+function epPhaseChip(ep,size=12){const ph=epPhase(ep);const b=`font-size:${size}px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap;background:#fff`;
+  return ph==='aired'?`<span style="${b};color:#15803d;border:1px solid #86efac">✓ BROADCAST</span>`:ph==='next'?`<span style="${b};color:#b91c1c;border:1px solid #fca5a5">● NEXT TO AIR</span>`:'';}
+const EP_CHIP='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
+function epChip(t,kind){const k={green:'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0',amber:'background:#fff7ed;color:#b45309;border:1px solid #fcd34d',red:'background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5',grey:'background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0',blue:'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe',purple:'background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd',yellow:'background:#fef3c7;color:#b45309;border:1px solid #fde68a'}[kind]||'';return`<span style="${EP_CHIP};${k}">${t}</span>`;}
+function epCardStyle(ep){const P=epPal(ep);return`background:${P.card};border:1px solid ${P.border};border-radius:10px;margin-bottom:12px;overflow:hidden`;}
+function epTitleBar(title,right=''){
+  return`<div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
+    <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">${title}</h2>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">${right}</div></div>`;
+}
+// o: {attrs, open (true/false → chevron; undefined → none), line2, right, stopRight, tip}
+function epHeadHtml(ep,o={}){
+  const d=resolveDate(Number(ep));const P=epPal(ep);const accent=P.accent;const t=epTypeOf(ep);
+  return`<div ${o.attrs||''} title="${o.tip!==undefined?o.tip:(o.open===undefined?'':(o.open?'Click to collapse':'Click to expand'))}" style="${o.attrs?'cursor:pointer;user-select:none;':''}background:${P.head};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+    <div style="min-width:0;flex:1">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        ${o.open===undefined?'':`<span class="${o.chevClass||''}" style="font-size:16px;color:${accent}">${o.open?'▼':'▶'}</span>`}
+        <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${d?d.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
+        ${epPhaseChip(ep)}
+        ${t==='normal'&&isPreRecordEp(ep)?'':epChip(t==='extended'?'★ EXTENDED':'NORMAL',t==='extended'?'yellow':'green')}
+        ${epFlagBadges(ep)}
+        <span style="font-size:15px;color:${P.sub};white-space:nowrap">${d?fmtDate(d):'No date set'}</span>
+      </div>
+      ${o.line2?`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:14px">${o.line2}</div>`:''}
+    </div>
+    ${o.right?`<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap"${o.stopRight?' onclick="event.stopPropagation()"':''}>${o.right}</div>`:''}
+  </div>`;
+}
+function epAnchorsLine(ep){
+  const P=epPal(ep);let a1='',a2='';try{const a=getStudioAnchors(ep);a1=a.anchor1||'';a2=a.anchor2||'';}catch(_e){}
+  const an=[a1,a2].filter(Boolean);
+  return`<span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:${P.label}">🎙 STUDIO ANCHORS</span>${an.length?`<span style="font-weight:700;color:${P.strong}">${an.map(esc).join(' &nbsp;·&nbsp; ')}</span>`:`<span style="color:${P.label};font-style:italic">Not marked on the Presenter Calendar</span>`}`;
+}
+
 function allocMinsForEp(ep){
   // Flat allocated-minutes target per episode: 51 for Extended, 34 for Normal.
   // Repeat Content episodes have no paid allocation (they're also left out of the ticker).
@@ -231,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.457';
+const BUILD_VERSION='3.10.458';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2243,6 +2292,8 @@ function render(){
   if(_presCalScroll2){if(_presCalLeft)_presCalScroll2.scrollLeft=_presCalLeft;} // vertical position: presCalAfterRender()
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
+  // Studio Call Sheet list: open at the episode you came from, or the next one to air
+  if(csPickJump&&tab==='callsheet'){const l=document.querySelector('.cs-pick-list');if(l){const t=csPickJump==='next'?l.querySelector('[data-cs-next="1"]'):l.querySelector(`.cs-ep-pick[data-ep="${csPickJump}"]`);csPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   // Music Cue Sheets episode view: open at the next episode to air (once per tab visit)
   if(mcJump&&tab==='musiccues'){const l=document.querySelector('.mc-ep-list');if(l){mcJump=false;const t=l.querySelector('.mc-ep-head[data-mc-next="1"]');if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   // Studio Script Build episode list: open at the episode you came from, or the next one to air
@@ -2955,7 +3006,7 @@ function renderEpisodes(epNums,paid,remaining){
 <div class="ep-reg-header no-print" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
     <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">EPISODE REGISTER · Season ${currentSeason}</h2>
-    <span style="font-size:13px;color:#9ca3af">Broadcast episodes shown in red · click an episode to see its stories</span>
+    <span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · click an episode to see its stories</span>
   </div>
   ${currentRole==='editorial'?`<div class="info-box" style="margin-bottom:14px"><strong>Editorial view</strong> — Contracted: <strong>${settings.contractedMinutes||438}</strong> · Paid: <strong>${paid.toFixed(1)}</strong> · Remaining: <strong>${remaining.toFixed(1)}</strong></div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -2984,26 +3035,26 @@ ${episodes.map(({ep,date,stories})=>{
   const isExpEp=expandedEps.has(String(ep));
   // v3.10.455 — same look as Line-Ups / Studio Script Build
   const past=!!(date&&date<new Date().toISOString().split('T')[0]);
-  const accent=past?'#b91c1c':'#0066CC';
+  const P=epPal(ep);const accent=P.accent;
   const chip='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
-  const lbl=t=>`<span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:${past?'#b91c1c':'#9ca3af'};margin-right:6px">${t}</span>`;
+  const lbl=t=>`<span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:${P.label};margin-right:6px">${t}</span>`;
   const mono=(v,col)=>`<strong style="color:${col};font-family:'JetBrains Mono',monospace;font-size:15px">${v}</strong>`;
-  const sep=`<span style="width:1px;height:16px;background:${past?'#fca5a5':'#d1dae8'}"></span>`;
+  const sep=`<span style="width:1px;height:16px;background:${P.border}"></span>`;
   const onAir=(settings.epOnAir||{})[k];
   const tb='font-size:13px;padding:4px 10px';
-  return`<div class="ep-card" style="background:${past?'#fff5f5':'#fff'};border:1px solid ${past?'#fca5a5':'#e2e8f0'};border-radius:10px;margin-bottom:12px;overflow:hidden;box-shadow:none">
-<div data-ep-toggle="${ep}" title="${isExpEp?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${past?'#fecaca':'#f8fafc'};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+  return`<div class="ep-card" style="background:${P.card};border:1px solid ${P.border};border-radius:10px;margin-bottom:12px;overflow:hidden;box-shadow:none">
+<div data-ep-toggle="${ep}" title="${isExpEp?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${P.head};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
   <div style="min-width:0;flex:1">
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <span class="no-print" style="font-size:16px;color:${accent}">${isExpEp?'▼':'▶'}</span>
       <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${date?date.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
-      ${past?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">BROADCAST</span>`:''}
+      ${epPhaseChip(ep)}
       ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="${chip};${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
       ${epFlagBadges(ep)}
-      ${ep===1?`<span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'}">${fmtDate('2026-04-05')} <span style="font-size:12px">(fixed)</span></span>`:isEd?`<input type="date" class="ep-date-inp" id="ep-date-inp" value="${tempDate}">`:
-      currentRole==='admin'?`<span class="ep-date-btn" data-ep-date="${ep}" title="Change the broadcast date" style="font-size:15px;padding:3px 10px;color:${past?'#b91c1c':'#4b5563'}">${fmtDate(date)} ✎</span>`
-      :`<span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'}">${fmtDate(date)}</span>`}
-      <span style="font-size:14px;color:${past?'#b91c1c':'#6b7280'};font-weight:600">${stories.length} ${stories.length===1?'story':'stories'}</span>
+      ${ep===1?`<span style="font-size:15px;color:${P.sub}">${fmtDate('2026-04-05')} <span style="font-size:12px">(fixed)</span></span>`:isEd?`<input type="date" class="ep-date-inp" id="ep-date-inp" value="${tempDate}">`:
+      currentRole==='admin'?`<span class="ep-date-btn" data-ep-date="${ep}" title="Change the broadcast date" style="font-size:15px;padding:3px 10px;color:${P.sub}">${fmtDate(date)} ✎</span>`
+      :`<span style="font-size:15px;color:${P.sub}">${fmtDate(date)}</span>`}
+      <span style="font-size:14px;color:${P.sub};font-weight:600">${stories.length} ${stories.length===1?'story':'stories'}</span>
     </div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:9px">
       <span>${lbl('ALLOCATED')}${isRepeatContent(ep)?`<strong style="color:#475569;font-size:14px">— Repeat content</strong>`:mono(fmtHMS(allocMinsForEp(ep)),'#0066CC')}</span>${sep}
@@ -3280,18 +3331,11 @@ function renderEndCredits(epNums){
       :dirty
       ?`<span style="font-size:12px;color:#f59e0b;font-weight:700">● Unsaved</span>`
       :`<span style="font-size:12px;color:#16a34a;font-weight:700">✓ Saved</span>`;
-    return`<div class="ep-card" style="margin-bottom:8px">
-      <div class="ep-head" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between" data-credits-toggle="${n}">
-        <div style="display:flex;align-items:center;gap:12px">
-          <span class="ep-num"${isPast?' style="background:#fef2f2;color:#b91c1c;border-color:#fca5a5"':''}>EP ${n}</span>
-          <span style="font-size:15px;font-weight:600;color:${isPast?'#b91c1c':'#4b5563'}">${fmtDate(epDate)}</span>
-          ${isExp?`<span style="font-size:13px;color:#9ca3af">${credits.length} block${credits.length===1?'':'s'}</span>`:''}
-          <span style="font-size:13px;color:#9ca3af">${isExp?'▲':'▼'}</span>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center" onclick="event.stopPropagation()">
-          ${isExp?statusHtml:''}
-        </div>
-      </div>
+    const _eLine2=`${credits.length?epChip(credits.length+' CREDIT BLOCK'+(credits.length===1?'':'S'),'grey'):epChip('NO CREDITS YET','grey')}
+      ${ecIsLinkedEp(n)?(ecMissing&&ecMissing.size?epChip('⚠ '+ecMissing.size+' CREW NOT FILLED','amber'):epChip('✓ CREW FROM STUDIO CREW','green')):''}
+      ${isExp?statusHtml:''}`;
+    return`<div style="${epCardStyle(n)}">
+      ${epHeadHtml(n,{attrs:`data-credits-toggle="${n}"`,open:isExp,line2:_eLine2})}
       ${isExp?`<div style="display:flex;flex-direction:column">
         <div style="padding:8px 14px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;background:#f8fafc;border-bottom:1px solid #d1dae8;border-top:1px solid #e5e7eb">
           ${canEd?`<button data-ec-ep="${n}" data-ec-action="load-default" class="btn" style="font-size:13px;padding:4px 10px" title="Replace blocks with the default template">Load from Default</button>
@@ -3314,11 +3358,11 @@ function renderEndCredits(epNums){
     </div>`;
   }).join('');
 
-  return`<div class="ep-wrap" style="overflow-y:auto;padding-bottom:40px">
-    ${canEd?`<div style="padding:8px 16px;background:#f8fafc;border-bottom:1px solid #d1dae8;display:flex;justify-content:flex-end">
-      <button data-ec-action="show-defaults" class="btn" style="font-size:13px;padding:4px 10px">⚙ Edit Default Credits</button>
-    </div>`:''}
+  return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+    ${epTitleBar(`END CREDITS · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · click an episode to edit its credits</span>${canEd?`<button data-ec-action="show-defaults" class="btn" style="font-size:14px;padding:7px 14px;font-weight:700">⚙ Edit Default Credits</button>`:''}`)}
+    <div class="ep-wrap" style="padding:16px 24px 40px">
     ${cards}
+    </div>
   </div>`;
 }
 
@@ -5780,46 +5824,27 @@ document.addEventListener('keydown',function travelEsc(e){
 function renderDeliverables(epNums){
   if(!epNums.length) return`<div class="ep-wrap"><div style="color:#6b7280;padding:32px;text-align:center">No episodes yet.</div></div>`;
 
-  const cards=epNums.map(n=>{
+  const cards=epNums.slice().sort((x,y)=>x-y).map(n=>{
     const d=deliverables[String(n)]||{};
     const done=DELIVERABLE_TASKS.filter(t=>d[t.key]).length;
     const total=DELIVERABLE_TASKS.length;
     const pct=Math.round(done/total*100);
-    const pctCol=pct===100?'#4ade80':pct>=50?'#e3b341':'#f85149';
-    const dateStr=new Date(resolveDate(n)).toLocaleDateString('en-ZA',{day:'2-digit',month:'short',year:'numeric'});
+    const pctCol=pct===100?'#16a34a':pct>=50?'#d97706':'#dc2626';
+    const P=epPal(n);
     const finalised=isEpFinalised(n);
-    return`<div class="ep-card" style="padding:16px 18px;display:flex;align-items:center;gap:16px">
-      <div style="min-width:56px;text-align:center">
-        <div style="font-size:22px;font-weight:900;color:${finalised?'#16a34a':'#0066CC'};line-height:1">EP ${String(n).padStart(2,'0')}</div>
-        ${finalised?`<div style="font-size:11px;font-weight:800;color:#4ade80;margin-top:3px;letter-spacing:.5px">DONE</div>`:''}
-      </div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:14px;color:#4b5563;margin-bottom:6px">${dateStr}</div>
-        <div style="display:flex;align-items:center;gap:8px">
-          <div style="flex:1;height:6px;background:#d1dae8;border-radius:3px;overflow:hidden">
-            <div style="height:6px;background:${pctCol};border-radius:3px;width:${pct}%"></div>
-          </div>
-          <span style="font-size:13px;font-weight:800;color:${pctCol};min-width:36px;text-align:right">${pct}%</span>
-        </div>
-        <div style="font-size:12px;color:#9ca3af;margin-top:4px">${done} of ${total} deliverables complete</div>
-      </div>
-      <button class="btn deliv-edit-btn" data-ep="${n}" style="font-size:13px;white-space:nowrap;flex-shrink:0">EDIT EPISODE</button>
-    </div>`;
+    const line2=`${finalised||pct===100?epChip('✓ ALL DONE','green'):epChip(done+' / '+total+' DONE',pct>=50?'amber':'red')}
+      <div style="width:220px;height:7px;background:${P.track};border-radius:4px;overflow:hidden"><div style="height:7px;background:${pctCol};border-radius:4px;width:${pct}%"></div></div>
+      <span style="font-size:13px;font-weight:800;color:${pctCol}">${pct}%</span>`;
+    return`<div style="${epCardStyle(n)}">${epHeadHtml(n,{line2,right:`<button class="btn deliv-edit-btn" data-ep="${n}" style="font-size:13px;padding:6px 14px;font-weight:700;white-space:nowrap;background:#fff">EDIT EPISODE</button>`})}</div>`;
   }).join('');
 
-  return`<div class="ep-wrap" style="padding-bottom:40px">
-    <div style="padding:16px 20px 14px;display:flex;align-items:center;justify-content:space-between">
-      <div>
-        <div style="font-size:17px;font-weight:800;color:#111827">Deliverables</div>
-        <div style="font-size:13px;color:#6b7280;margin-top:2px">Track completion of all episode deliverables · Admin only</div>
-      </div>
-    </div>
-    <div style="padding:0 20px;display:flex;flex-direction:column;gap:10px">
+  return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+    ${epTitleBar(`DELIVERABLES · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">Track completion of all episode deliverables · Admin only</span>`)}
+    <div class="ep-wrap" style="padding:16px 24px 40px">
       ${cards}
     </div>
   </div>`;
 }
-
 
 function renderPromoScheduling(epNums){
   if(!epNums.length)return`<div class="ep-wrap"><div style="color:#6b7280;padding:32px;text-align:center">No episodes yet.</div></div>`;
@@ -5932,20 +5957,14 @@ function renderPromoScheduling(epNums){
       </tr>`;
     }).join('');
 
-    return`<div class="ep-card" style="margin-bottom:8px">
-      <div class="ep-head" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between" data-promo-toggle="${n}">
-        <div style="display:flex;align-items:center;gap:12px;flex:1">
-          <span class="ep-num">EP ${n}</span>
-          <div><div style="font-size:15px;font-weight:800;color:#111827;text-transform:uppercase">Carte Blanche Season ${currentSeason} · Episode ${epStr}</div>
-          <div style="font-size:13px;color:#6b7280;margin-top:2px">TX: ${sunDate} · ${filled}/12 UIDs</div></div>
-          <span style="font-size:13px;color:#9ca3af">${isExp?'▲':'▼'}</span>
-        </div>
-        <div style="display:flex;gap:8px" onclick="event.stopPropagation()">
-          ${isExp?`<button class="btn promo-recalc-btn" data-ep="${n}" style="font-size:13px;border-color:#e3b341;color:#e3b341" title="Recalculate TX dates from broadcast date">↺ Recalc TX Dates</button>
-          <button class="btn" style="font-size:13px;border-color:#388bfd;color:#0066CC" data-promo-pdf="${n}">⬇ PDF</button>
-          <button class="btn" style="font-size:13px;border-color:#3fb950;color:#3fb950" data-promo-xlsx="${n}">⬇ Excel</button>`:''}
-        </div>
-      </div>
+    const _pBtns=isExp?`<button class="btn promo-recalc-btn" data-ep="${n}" style="font-size:13px;border-color:#e3b341;color:#b45309;background:#fff" title="Recalculate TX dates from broadcast date">↺ Recalc TX Dates</button>
+          <button class="btn" style="font-size:13px;border-color:#388bfd;color:#0066CC;background:#fff" data-promo-pdf="${n}">⬇ PDF</button>
+          <button class="btn" style="font-size:13px;border-color:#3fb950;color:#16a34a;background:#fff" data-promo-xlsx="${n}">⬇ Excel</button>`:'';
+    const _pLine2=`${filled===12?epChip('✓ 12 / 12 UIDs','green'):epChip(filled+' / 12 UIDs',filled?'amber':'grey')}
+      ${epChip(esc(liveType),'blue')}
+      ${liveUID?`<span style="font-size:13px;color:${epPal(n).sub}"><span style="font-size:11px;font-weight:800;letter-spacing:.6px;color:${epPal(n).label};margin-right:5px">SHOW UID</span><span style="font-family:'JetBrains Mono',monospace;font-weight:700;color:#0066CC">${esc(liveUID)}</span></span>`:''}`;
+    return`<div style="${epCardStyle(n)}">
+      ${epHeadHtml(n,{attrs:`data-promo-toggle="${n}"`,open:isExp,line2:_pLine2,right:_pBtns,stopRight:true})}
       ${isExp?`
       <div style="padding:10px 16px;background:#f0fdf4;border-bottom:2px solid #d1dae8;display:flex;align-items:center;gap:16px">
         <input class="ci promo-live-type" value="${esc(liveType)}" data-ep="${n}" placeholder="LIVE SHOW" style="font-size:15px;font-weight:800;color:#3fb950;width:130px;background:transparent;border:none;border-bottom:1px solid #2d6a2d" ${!canEd?'disabled':''}>
@@ -5977,7 +5996,10 @@ function renderPromoScheduling(epNums){
     <div class="modal-actions"><button class="btn" id="pull-no-btn">Close</button></div>`}
   </div></div>`:'';
 
-  return`<div class="ep-wrap">${poolPanel}${epCards}${modal}</div>`;
+  return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+    ${epTitleBar(`PROMO SCHEDULING · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · click an episode to see its promos</span>`)}
+    <div class="ep-wrap" style="padding:16px 24px 40px">${poolPanel}${epCards}</div>${modal}
+  </div>`;
 }
 
 
@@ -6217,7 +6239,7 @@ function renderMusicCues(epNums){
       const list=[...order,...extra].map(c=>{const sh=sheetsFor(c.commNum);sh.forEach(s=>shown.add(s.id));return{c,sh,st:statusOf(sh)};});
       const vis=list.filter(x=>matches(x.c,x.sh));
       if(q&&!vis.length)return'';
-      const d=resolveDate(ep);const past=!!(d&&d<today);const accent=past?'#b91c1c':'#0066CC';
+      const d=resolveDate(ep);const past=!!(d&&d<today);const accent=epPal(ep).accent;
       const n=list.length,nDone=list.filter(x=>x.st==='done').length,nProg=list.filter(x=>x.st==='progress').length,nNone=n-nDone-nProg;
       const nCues=list.reduce((a,x)=>a+x.sh.reduce((b,s)=>b+(s.rows?.length||0),0),0);
       const open=mcExpanded.has(String(ep))||!!q;
@@ -6231,7 +6253,7 @@ function renderMusicCues(epNums){
         const afm=[...new Set(sh.map(s=>s.afmName).filter(Boolean))].join(', ');
         const cues=sh.reduce((b,s)=>b+(s.rows?.length||0),0);
         const btns=sh.filter(s=>role==='admin').map(s=>`<button class="btn" data-mc-edit="${s.id}" style="font-size:13px;padding:4px 12px">${sh.length>1?'Open '+esc(s.afmName||'sheet'):'Open'}</button>`).join('');
-        return`<div style="display:grid;grid-template-columns:70px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 70px minmax(0,1.4fr) 140px;align-items:center;gap:14px;padding:11px 22px;border-top:1px solid ${past?'#fecaca':'#eef2f7'}">
+        return`<div style="display:grid;grid-template-columns:70px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 70px minmax(0,1.4fr) 140px;align-items:center;gap:14px;padding:11px 22px;border-top:1px solid ${epPal(ep).border}">
           <span style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:800;color:${accent}">${commPeek(getCommGlobal(c.commNum),esc(String(c.commNum)))}</span>
           <span style="font-size:15px;font-weight:700;color:#111827;min-width:0">${commPeek(getCommGlobal(c.commNum),esc(c.storyName||'—'))}${c.isInHouse?' <span style="font-size:10px;font-weight:800;background:#eff6ff;color:#6b7280;padding:1px 4px;border-radius:2px;vertical-align:middle">IH</span>':''}${rep?' '+repeatTag(c,ep,10):''}</span>
           <span style="font-size:13px;color:#6b7280">${esc(c.producer||'—')}</span>
@@ -6240,25 +6262,10 @@ function renderMusicCues(epNums){
           <span style="display:flex;gap:6px;flex-wrap:wrap">${stHtml}</span>
           <span style="display:flex;gap:6px;justify-content:flex-end">${btns}</span>
         </div>`;}).join('');
-      return`<div style="background:${past?'#fff5f5':'#fff'};border:1px solid ${past?'#fca5a5':'#e2e8f0'};border-radius:10px;margin-bottom:12px;overflow:hidden">
-        <div class="mc-ep-head" data-ep="${ep}" data-mc-next="${!past?1:0}" title="${open?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${past?'#fecaca':'#f8fafc'};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
-          <div style="min-width:0;flex:1">
-            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-              <span style="font-size:16px;color:${accent}">${open?'▼':'▶'}</span>
-              <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${d?d.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
-              ${past?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">BROADCAST</span>`:''}
-              ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="${chip};${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
-              ${epFlagBadges(ep)}
-              <span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'};white-space:nowrap">${d?fmtDate(d):'No date set'}</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-              ${summary}
-              ${isRepeatContent(ep)?`<span style="${chip};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ USES THE ORIGINAL SHEETS</span>`:''}
-              ${nCues?`<span style="font-size:13px;color:${past?'#b91c1c':'#6b7280'};margin-left:4px">${nCues} cues in total</span>`:''}
-            </div>
-          </div>
-          ${canExport&&nCues?`<button class="btn mc-export-ep" data-ep="${ep}" style="font-size:13px;padding:6px 12px;border-color:#16a34a;color:#16a34a;background:#fff;flex-shrink:0">⬇ Export Episode Excel</button>`:''}
-        </div>
+      const _mLine2=`${summary}${isRepeatContent(ep)?`<span style="${chip};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ USES THE ORIGINAL SHEETS</span>`:''}${nCues?`<span style="font-size:13px;color:${epPal(ep).sub};margin-left:4px">${nCues} cues in total</span>`:''}`;
+      const _mRight=canExport&&nCues?`<button class="btn mc-export-ep" data-ep="${ep}" style="font-size:13px;padding:6px 12px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export Episode Excel</button>`:'';
+      return`<div style="${epCardStyle(ep)}">
+        ${epHeadHtml(ep,{attrs:`class="mc-ep-head" data-ep="${ep}" data-mc-next="${!past?1:0}"`,open,line2:_mLine2,right:_mRight})}
         ${open?(rows||`<div style="padding:14px 22px;font-size:14px;color:#9ca3af;font-style:italic;border-top:1px solid #eef2f7">No inserts in this episode's Line-Up yet.</div>`):''}
       </div>`;
     }).join('');
@@ -6510,19 +6517,13 @@ function renderFCC(epNums){
     ];
 
     const isOpen=fccOpenEp===ep;
-    return`<div style="background:${past?'#fff5f5':'#ffffff'};border:1px solid ${past?'#fecaca':'#d1dae8'};border-radius:10px;margin-bottom:12px;overflow:hidden">
-      <div data-fcc-toggle="${ep}" style="padding:12px 18px;background:${past?'#fff5f5':'#f8fafc'};border-bottom:1px solid ${past?'#fecaca':'#d1dae8'};display:flex;align-items:center;gap:16px;flex-wrap:wrap;cursor:pointer;user-select:none">
-        <span style="font-size:18px;font-weight:900;color:${past?'#f85149':'#f7768e'};font-family:monospace">S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
-        ${txFmt?`<span style="font-size:15px;color:#6b7280">${txFmt}</span>`:''}
-        ${uid?`<span style="font-size:15px;font-family:monospace;color:#e3b341;font-weight:700">UID: ${uid}</span>`:''}
-        <span style="font-size:13px;color:#9ca3af;border:1px solid #d1dae8;padding:2px 8px;border-radius:3px">${epType==='extended'?'★ EXTENDED — 7 segs / 6 breaks':(isPreRecordEp(ep)?'5 segs / 4 breaks':'NORMAL — 5 segs / 4 breaks')}</span>
-        ${epFlagBadges(ep,11)}
-        <div style="margin-left:auto;display:flex;gap:8px">
-          ${canEdit?`<button class="btn fcc-save-btn" data-ep="${ep}" style="font-size:13px;padding:4px 14px;border-color:#3fb950;color:#3fb950">💾 Save</button>`:''}
-          <button class="btn fcc-print-btn" data-ep="${ep}" style="font-size:13px;padding:4px 14px;border-color:#388bfd;color:#0066CC">⬇ Print / PDF</button>
-          <span style="font-size:16px;color:#6b7280;pointer-events:none;margin-left:4px">${isOpen?'▼':'▶'}</span>
-        </div>
-      </div>
+    const _fLine2=`${uid?`<span style="font-size:13px"><span style="font-size:11px;font-weight:800;letter-spacing:.6px;color:${epPal(ep).label};margin-right:5px">SHOW UID</span><span style="font-family:'JetBrains Mono',monospace;font-weight:700;color:#0066CC">${esc(uid)}</span></span>`:`<span style="font-size:13px;color:${epPal(ep).label};font-style:italic">No show UID yet (Promo Scheduling)</span>`}
+      ${epChip(`${segCount} SEGMENTS · ${breakCount} BREAKS`,'grey')}
+      ${fd.onAir?`<span style="font-size:13px"><span style="font-size:11px;font-weight:800;letter-spacing:.6px;color:${epPal(ep).label};margin-right:5px">ON-AIR</span><span style="font-family:'JetBrains Mono',monospace;font-weight:700;color:#16a34a">${esc(fd.onAir)}</span></span>`:''}`;
+    const _fRight=`${canEdit?`<button class="btn fcc-save-btn" data-ep="${ep}" style="font-size:13px;padding:6px 14px;border-color:#3fb950;color:#16a34a;background:#fff">💾 Save</button>`:''}
+          <button class="btn fcc-print-btn" data-ep="${ep}" style="font-size:13px;padding:6px 14px;border-color:#388bfd;color:#0066CC;background:#fff">⬇ Print / PDF</button>`;
+    return`<div style="${epCardStyle(ep)}">
+      ${epHeadHtml(ep,{attrs:`data-fcc-toggle="${ep}"`,open:isOpen,line2:_fLine2,right:_fRight})}
       <div style="padding:14px 18px;display:${isOpen?'flex':'none'};flex-direction:column;gap:14px">
         <!-- Segments -->
         <div>
@@ -6568,12 +6569,11 @@ function renderFCC(epNums){
     </div>`;
   }).join('');
 
-  return`<div class="ep-wrap" style="padding:20px">
-    <div style="margin-bottom:18px">
-      <h2 style="font-size:18px;font-weight:900;color:#111827;margin:0">Studio Script</h2>
-      <div style="font-size:14px;color:#6b7280;margin-top:3px">Segments filled in studio · Durations saved here and printed on the PDF.</div>
-    </div>
+  return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+    ${epTitleBar(`SCRIPT COVER PAGE · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">Segments filled in studio · durations saved here and printed on the PDF</span>`)}
+    <div class="ep-wrap" style="padding:16px 24px 40px">
     ${cards||'<div style="color:#9ca3af;padding:40px;text-align:center">No episodes found.</div>'}
+    </div>
   </div>`;
 }
 
@@ -7627,27 +7627,12 @@ function renderStudioCrew(epNums){
     const body=borrowed
       ?`<div style="padding:14px 16px;font-size:14px;color:#4b5563">Pre-record — recorded on <b>${fmtDate(resolveDate(src))}</b> with <b>EP ${src}</b>, so it uses EP ${src}'s crew and booking. Make any changes on EP ${src}.</div>`
       :`<div style="padding:4px 16px 12px">${bookingRow(n)}${jobRows(n)}</div>`;
-    return`<div class="ep-card" data-sc-ep-block="${n}" style="margin-bottom:14px">
-      <div class="ep-head studio-collapse-hdr" data-ep="${n}" style="cursor:pointer;user-select:none" title="${collapsed?'Click to expand':'Click to collapse'}">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <span class="sc-chevron" style="font-size:14px;color:#6b7280">${collapsed?'▶':'▼'}</span>
-          <span class="ep-num">EP ${n}</span>
-          <span style="font-size:15px;font-weight:600;color:#4b5563">${fmtDate(resolveDate(n))}</span>
-          ${epTypeOf(n)==='extended'
-            ?'<span title="Extended show" style="font-size:11px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap;background:#fef3c7;color:#b45309;border:1px solid #fde68a">★ EXTENDED</span>'
-            :'<span title="Normal show" style="font-size:11px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap;background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0">NORMAL</span>'}
-          ${epFlagBadges(n,11)}
-          <span style="font-size:14px;color:#0066CC;font-weight:600">${anchors?'Anchors: '+esc(anchors):'<span style="color:#9ca3af;font-weight:400">No anchors on Presenter Calendar</span>'}</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          ${borrowed?'':scLastSavedHtml(n)}
+    const _scRight=`${borrowed?'':scLastSavedHtml(n)}
           ${scBooking(n)?`<span style="font-family:monospace;font-size:13px;color:#c07000;font-weight:700">${esc(scBooking(n))}</span>`:''}
-          ${borrowed?`<span style="font-size:11px;background:#ede9fe;color:#7c3aed;padding:2px 7px;border-radius:3px;font-weight:800">SAME CREW AS EP ${src}</span>`
-            :nCh?`<span style="font-size:11px;background:#fef3c7;color:#b45309;padding:2px 7px;border-radius:3px;border:1px solid #fcd34d;font-weight:800">${nCh} CHANGE${nCh===1?'':'S'}</span>`
-            :`<span style="font-size:11px;background:#dcfce7;color:#16a34a;padding:2px 7px;border-radius:3px;border:1px solid #86efac;font-weight:800">REGULAR CREW</span>`}
-          ${canEd&&!borrowed?scSaveBtnHtml(n):''}
-        </div>
-      </div>
+          ${borrowed?epChip('SAME CREW AS EP '+src,'purple'):nCh?epChip(nCh+' CHANGE'+(nCh===1?'':'S'),'amber'):epChip('REGULAR CREW','green')}
+          ${canEd&&!borrowed?scSaveBtnHtml(n):''}`;
+    return`<div data-sc-ep-block="${n}" style="${epCardStyle(n)}">
+      ${epHeadHtml(n,{attrs:`class="studio-collapse-hdr" data-ep="${n}"`,open:!collapsed,chevClass:'sc-chevron',line2:epAnchorsLine(n),right:_scRight})}
       <div class="studio-crew-body" style="${collapsed?'display:none':''}">${body}</div>
     </div>`;
   }).join('');
@@ -8246,38 +8231,21 @@ function renderRunOfShow(){
       const status=hasSaved
         ?`<span style="${chip};background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0">✓ SCRIPT BUILT</span>`
         :`<span style="${chip};background:#f1f5f9;color:#94a3b8;border:1px solid #e2e8f0">NOT STARTED</span>`;
-      return`<div class="ros-ep-pick" data-ep="${ep}" data-ros-next="${!past?1:0}" title="Open the S${currentSeason} EP ${String(ep).padStart(2,'0')} script"
-        style="${past?'background:#fecaca;border:1px solid #fca5a5':'background:#f8fafc;border:1px solid #e2e8f0'};border-radius:10px;padding:14px 22px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px">
-        <div style="min-width:0;flex:1">
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-            <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${d?d.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
-            ${past?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">BROADCAST</span>`:''}
-            ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="${chip};${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
-            ${epFlagBadges(ep)}
-            <span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'};white-space:nowrap">${d?fmtDate(d):'No date set'}</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px">
-            <span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:${past?'#b91c1c':'#9ca3af'}">🎙 STUDIO ANCHORS</span>
-            ${anchors.length?`<span style="font-weight:700;color:${past?'#b91c1c':'#0066CC'}">${anchors.map(esc).join(' &nbsp;·&nbsp; ')}</span>`
-              :`<span style="color:${past?'#b91c1c':'#9ca3af'};font-style:italic">Not marked on the Presenter Calendar</span>`}
-          </div>
-        </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-          ${nProb?`<span title="Rows that need a look — open the script to see them" style="${chip};background:#fff7ed;color:#c2410c;border:1px solid #fed7aa">⚠ ${nProb} TO CHECK</span>`:''}
+      return`<div class="ros-ep-pick" data-ep="${ep}" data-ros-next="${!past?1:0}" title="Open the S${currentSeason} EP ${String(ep).padStart(2,'0')} script" style="${epCardStyle(ep)};cursor:pointer">
+        ${epHeadHtml(ep,{line2:epAnchorsLine(ep),right:`${nProb?`<span title="Rows that need a look — open the script to see them" style="${chip};background:#fff7ed;color:#c2410c;border:1px solid #fed7aa">⚠ ${nProb} TO CHECK</span>`:''}
           ${r.rosLocked?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">🔒 LOCKED</span>`:''}
           ${status}
-          ${hasSaved?`<span title="Script duration" style="font-size:18px;font-weight:800;color:${past?'#b91c1c':'#7c3aed'};font-family:monospace;min-width:64px;text-align:right">${rosSecsToStr(secs)}</span>`:''}
+          ${hasSaved?`<span title="Script duration" style="font-size:18px;font-weight:800;color:${epPhase(ep)==='upcoming'?'#7c3aed':epPal(ep).accent};font-family:monospace;min-width:64px;text-align:right">${rosSecsToStr(secs)}</span>`:''}
           ${isSuperAdmin&&hasSaved?`<button class="btn ros-remove-script" data-ep="${ep}" title="Super Admin: clear this episode's script so it can be built again from scratch" style="font-size:12px;padding:4px 9px;font-weight:800;border-color:#dc2626;color:#dc2626;background:#fff">🗑 REMOVE</button>`:''}
           ${isSuperAdmin&&!hasSaved&&r.removedItems?.length?`<button class="btn ros-restore-script" data-ep="${ep}" title="Put back the script removed ${esc(r.removedAt||'')}" style="font-size:12px;padding:4px 9px;font-weight:700;border-color:#9ca3af;color:#6b7280;background:#fff">↩ Restore removed script</button>`:''}
-          <span style="color:${accent};font-size:30px;font-weight:400;line-height:1;margin-left:4px">›</span>
-        </div>
+          <span style="color:${epPal(ep).accent};font-size:30px;font-weight:400;line-height:1;margin-left:4px">›</span>`,tip:''})}
       </div>`;
     }).join('');
     return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
       <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
         <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">STUDIO SCRIPT BUILD · Season ${currentSeason}</h2>
         <div style="display:flex;align-items:center;gap:12px">
-          <span style="font-size:13px;color:#9ca3af">Broadcast episodes shown in red · anchors from the Presenter Calendar</span>
+          <span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · anchors from the Presenter Calendar</span>
           <a href="studio-script-build-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
         </div>
       </div>
@@ -9371,6 +9339,7 @@ function renderHelp(){
 
 // ── STUDIO CALL SHEET ───────────────────────────────────────────
 let csCurrentEp=null;
+let csPickJump='next'; // call sheet list scrolls once to this episode ('next' = next to air)
 let csRespModal=null; // {key, ep} when modal is open
 
 const CS_SCHED_ITEMS=[
@@ -9511,14 +9480,14 @@ function renderCallSheet(epNums){
   if(!csCurrentEp){
     const today=new Date().toISOString().split('T')[0];
     const epList=epNums.sort((a,b)=>a-b).map(ep=>{
-      const d=resolveDate(ep);const hasSaved=!!callSheetData[String(ep)];const isPast=d&&d<today;const isLk=csIsLocked(ep);
-      return`<div class="cs-ep-pick" data-ep="${ep}" style="background:#f9fafb;border:2px solid ${hasSaved?'#e3b341':'#d1dae8'};border-radius:10px;padding:20px 24px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;margin-bottom:10px" onmouseover="this.style.borderColor='#e3b341';this.style.background='#eff6ff'" onmouseout="this.style.borderColor='${hasSaved?'#e3b341':'#d1dae8'}';this.style.background='#f9fafb'">
-        <div><div style="font-size:22px;font-weight:900;color:${isPast?'#f85149':'#eaf0ff'};font-family:monospace">S${currentSeason} EP ${String(ep).padStart(2,'0')}</div>
-        <div style="font-size:15px;color:#6b7280;margin-top:4px">${d?new Date(d+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'No date set'}</div></div>
-        <div style="display:flex;align-items:center;gap:12px">${epTypeOf(ep)==='extended'?csTypeBadge(ep):''}${csPreRecEps(ep).length?`<span style="font-size:13px;background:#ede9fe;color:#7c3aed;padding:4px 12px;border-radius:4px;border:1px solid #c4b5fd;font-weight:700">● PRE-RECORD DAY · EP ${csPreRecEps(ep).join(' & ')}</span>`:''}${hasSaved?'<span style="font-size:13px;background:#fffbeb;color:#b45309;padding:4px 12px;border-radius:4px;border:1px solid #fde68a;font-weight:700">HAS CALL SHEET</span>':''}${isLk?'<span style="font-size:13px;background:#f1f5f9;color:#334155;padding:4px 12px;border-radius:4px;border:1px solid #cbd5e1;font-weight:700">🔒 LOCKED</span>':''}<span style="color:#e3b341;font-size:26px">→</span></div>
-      </div>`;
+      const hasSaved=!!callSheetData[String(ep)];const past=epIsPastDate(ep);const P=epPal(ep);const isLk=csIsLocked(ep);const prs=csPreRecEps(ep);
+      const right=`${prs.length?epChip('● PRE-RECORD DAY · EP '+prs.join(' & '),'purple'):''}${isLk?epChip('🔒 LOCKED','red'):''}${hasSaved?epChip('✓ CALL SHEET STARTED','green'):epChip('NOT STARTED','grey')}<span style="color:${P.accent};font-size:30px;line-height:1;margin-left:4px">›</span>`;
+      return`<div class="cs-ep-pick ep-pick-hover" data-ep="${ep}" data-cs-next="${past?0:1}" style="${epCardStyle(ep)};cursor:pointer">${epHeadHtml(ep,{line2:epAnchorsLine(ep),right,tip:'Open the call sheet'})}</div>`;
     }).join('');
-    return`<div class="ep-wrap" style="padding:32px;max-width:640px;margin:0 auto"><h2 style="font-size:22px;font-weight:900;color:#111827;margin:0 0 24px 0">Studio Call Sheet — Select Episode</h2>${epList||'<div style="color:#9ca3af;font-size:17px">No episodes found.</div>'}</div>`;
+    return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+      ${epTitleBar(`STUDIO CALL SHEET · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · anchors from the Presenter Calendar</span>`)}
+      <div class="ep-wrap cs-pick-list" style="padding:16px 24px 40px">${epList||'<div style="color:#9ca3af;font-size:17px">No episodes found.</div>'}</div>
+    </div>`;
   }
   const ep=csCurrentEp;const epDate=resolveDate(ep);
   const csRaw=callSheetData[String(ep)]||{};
@@ -10895,7 +10864,7 @@ function renderLineups(epNums){
     const collapsed=luCollapsed.has(String(ep));
     const items=lu.items||[];
     const tot=totalMins(ep);
-    const epAccent=past?'#b91c1c':'#0066CC';
+    const P=epPal(ep);const epAccent=P.accent;
     const epLabel=`S${currentSeason} EP ${String(ep).padStart(2,'0')}`;
     const epType=epTypeOf(ep);
     const epAlloc=allocMinsForEp(ep);
@@ -10910,7 +10879,7 @@ function renderLineups(epNums){
 
     let itemsHtml='';
     items.forEach((item,idx)=>{
-      const rowBg=past?'background:#fff0f0;border-left:3px solid #fca5a5':'background:#f0f4ff;border-left:3px solid #93c5fd';
+      const rowBg=`background:${epPhase(ep)==='aired'?'#f0fdf4':epPhase(ep)==='next'?'#fff0f0':'#f0f4ff'};border-left:3px solid ${epPhase(ep)==='upcoming'?'#93c5fd':P.border}`;
       if(item.liveStudio){
         // Live Studio hidden
       } else {
@@ -10946,8 +10915,8 @@ function renderLineups(epNums){
             <button class="lu-move-up" data-ep="${ep}" data-idx="${idx}" ${idx===0?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===0?'default':'pointer'};font-size:11px;line-height:1;border-radius:3px 3px 0 0;padding:0;opacity:${idx===0?'.3':'1'}" title="Move up">▲</button>
             <button class="lu-move-dn" data-ep="${ep}" data-idx="${idx}" ${idx===items.length-1?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===items.length-1?'default':'pointer'};font-size:11px;line-height:1;border-radius:0 0 3px 3px;padding:0;opacity:${idx===items.length-1?'.3':'1'}" title="Move down">▼</button>
           </div>`:`<span style="color:#e3b341;font-weight:700;font-size:13px;width:20px;text-align:center;flex-shrink:0">${idx+1}</span>`}
-          <span style="font-size:16px;font-weight:900;color:${past?'#b91c1c':'#0066CC'};width:60px;font-family:monospace;flex-shrink:0">${esc(String(item.commNum))}</span>
-          <span style="font-size:16px;font-weight:700;color:${past?'#7f1d1d':'#111827'};flex:1;min-width:100px">${commPeek(getCommGlobal(item.commNum),esc(c?.storyName||String(item.commNum)))}${isRepeatAiring(c,ep)?' '+repeatTag(c,ep,10):''}${c?.isLicensed?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#dcfce7;color:#16a34a;padding:1px 4px;border-radius:2px;vertical-align:middle">LIC</span>':''}${c?.isInHouse?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#eff6ff;color:#6b7280;padding:1px 4px;border-radius:2px;vertical-align:middle">IH</span>':''}${c?.onHold?'<span style="margin-left:5px;font-size:11px;font-weight:800;background:#fff7ed;color:#f97316;padding:1px 5px;border-radius:2px;border:1px solid #fed7aa;vertical-align:middle">ON HOLD</span>':''}</span>
+          <span style="font-size:16px;font-weight:900;color:${P.accent};width:60px;font-family:monospace;flex-shrink:0">${esc(String(item.commNum))}</span>
+          <span style="font-size:16px;font-weight:700;color:#111827;flex:1;min-width:100px">${commPeek(getCommGlobal(item.commNum),esc(c?.storyName||String(item.commNum)))}${isRepeatAiring(c,ep)?' '+repeatTag(c,ep,10):''}${c?.isLicensed?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#dcfce7;color:#16a34a;padding:1px 4px;border-radius:2px;vertical-align:middle">LIC</span>':''}${c?.isInHouse?'<span style="margin-left:5px;font-size:10px;font-weight:800;background:#eff6ff;color:#6b7280;padding:1px 4px;border-radius:2px;vertical-align:middle">IH</span>':''}${c?.onHold?'<span style="margin-left:5px;font-size:11px;font-weight:800;background:#fff7ed;color:#f97316;padding:1px 5px;border-radius:2px;border:1px solid #fed7aa;vertical-align:middle">ON HOLD</span>':''}</span>
           <span style="font-size:13px;color:#6b7280;min-width:70px">${esc(c?.presenterVO||'')}</span>
           <span style="font-size:13px;color:#6b7280;min-width:70px">${esc(c?.producer||'')}</span>
           <span style="font-size:13px;font-family:monospace;color:${isDelivered?'#16a34a':'#6b7280'};min-width:50px;text-align:right" title="${isDelivered?'Delivered':'Commissioned'}">${decToMmSs(toDecimalMins(dur))}${isDelivered?' ✓':''}</span>
@@ -10971,19 +10940,19 @@ function renderLineups(epNums){
 
     let luAnc1='',luAnc2='';
     try{const _a=getStudioAnchors(ep);luAnc1=_a.anchor1||'';luAnc2=_a.anchor2||'';}catch(_e){}
-    epsHtml+=`<div data-lu-ep-block="${ep}" data-lu-past="${past?1:0}" style="${past?'background:#fff5f5;border-color:#fecaca':'background:#f8fafc;border-color:#e8edf5'};border:1px solid;border-radius:10px;margin-bottom:20px;overflow:hidden">
-      <div class="lu-ep-header" data-lu-ep="${ep}" style="${past?'background:#fecaca':'background:#f8fafc'};padding:18px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;cursor:pointer;user-select:none" title="${collapsed?'Click to expand':'Click to collapse'}">
+    epsHtml+=`<div data-lu-ep-block="${ep}" data-lu-past="${past?1:0}" style="background:${P.card};border:1px solid ${P.border};border-radius:10px;margin-bottom:20px;overflow:hidden">
+      <div class="lu-ep-header" data-lu-ep="${ep}" style="background:${P.head};padding:18px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;cursor:pointer;user-select:none" title="${collapsed?'Click to expand':'Click to collapse'}">
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <span class="lu-chevron" style="font-size:18px;color:${epAccent};margin-right:2px">${collapsed?'▶':'▼'}</span>
           <span style="font-size:20px;font-weight:900;color:${epAccent};font-family:monospace">${epDate?epDate.slice(0,4):'2026'} | ${epLabel}</span>
-          ${past?`<span style="background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;border:1px solid #fca5a5;letter-spacing:.5px">BROADCAST</span>`:''}
+          ${epPhaseChip(ep)}
           ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
           ${epFlagBadges(ep)}
-          ${epDate?`<span style="font-size:15px;color:${past?'#7f1d1d':'#6b7280'}">${fmtDate(epDate)}</span>`:''}
+          ${epDate?`<span style="font-size:15px;color:${P.sub}">${fmtDate(epDate)}</span>`:''}
         </div>
         <span style="font-size:18px;font-weight:800;color:${totColor};font-family:monospace">Total: ${decToMmSs(tot)} <span style="font-size:13px;font-weight:600;color:#9ca3af">${isRepeatContent(ep)?'/ Repeat content — no paid allocation':`/ Paid Allocation: ${decToMmSs(epAlloc)}`}</span></span>
       </div>
-      <div class="lu-ep-body" style="display:${collapsed?'none':'block'}"><div style="padding:16px 22px;border-bottom:1px solid ${past?'#fecaca':'#e8edf5'};display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
+      <div class="lu-ep-body" style="display:${collapsed?'none':'block'}"><div style="padding:16px 22px;border-bottom:1px solid ${P.border};display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
         <div>
           <div style="font-size:13px;font-weight:700;color:#6b7280;text-transform:uppercase;margin-bottom:6px">Director</div>
           ${canEdit
@@ -11064,7 +11033,7 @@ function renderLineups(epNums){
       <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
         <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">LINE-UPS · Season ${currentSeason}</h2>
         <div style="display:flex;align-items:center;gap:12px">
-          <span style="font-size:13px;color:#9ca3af">Broadcast episodes shown in red · ✓ = delivered duration</span>
+          <span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · ✓ = delivered duration</span>
           <a href="lineups-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
         </div>
       </div>
@@ -14701,7 +14670,7 @@ document.addEventListener('click',async function csClickHandler(e){
   const pick=e.target.closest('.cs-ep-pick');
   if(pick){csCurrentEp=Number(pick.dataset.ep);render();return;}
   // Back
-  if(e.target.id==='cs-back-btn'){csCurrentEp=null;render();return;}
+  if(e.target.id==='cs-back-btn'){csPickJump=csCurrentEp||'next';csCurrentEp=null;render();return;}
   // Open responsible picker modal
   const addBtn=e.target.closest('.cs-resp-add');
   if(addBtn){
