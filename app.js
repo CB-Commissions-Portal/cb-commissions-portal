@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.447';
+const BUILD_VERSION='3.10.448';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -13449,9 +13449,9 @@ function bindApp(){
         const td=trForEp(comms.find(c=>String(c.commNum)===String(commNum)),ep,Number(btn.dataset.part)||0)||{};
         if(!resolveLiveBlocks(ep).some(x=>x.itemKey===key)){showToast('Could not find this line — try Refresh, then copy in again',true);return;}
         const pk=trPKey(ep,key);clearTimeout(trTimers[pk]);delete trTimers[pk];delete trPending[pk];
-        saveLiveBlocks(ep,{[key]:{content:td.transcript||''}},false);
-        const ta=[...document.querySelectorAll('.tr-live-area')].find(x=>x.dataset.key===key);
-        if(ta){ta.value=td.transcript||'';trAutoResize(ta);}
+        // v3.10.448: a Ready commission transcript is already approved — the block turns blue straight away
+        saveLiveBlocks(ep,{[key]:{content:td.transcript||'',...(td.status==='ready'?{checkStatus:'approved'}:{})}},false);
+        render();
         showToast(td.isRepeat?'REPEAT TRANSCRIPT copied in':'Commission transcript copied in');
       });
     });
@@ -13466,7 +13466,7 @@ function bindApp(){
         if(td?.status!=='ready'||!td?.transcript){showToast('Commission transcript not marked Ready',true);return;}
         if(!resolveLiveBlocks(ep).some(x=>x.itemKey===key)){showToast('Could not find this line — try Refresh, then try again',true);return;}
         const pk=trPKey(ep,key);clearTimeout(trTimers[pk]);delete trTimers[pk];delete trPending[pk];
-        await saveLiveBlocks(ep,{[key]:{content:td.transcript,commNum}},false);
+        await saveLiveBlocks(ep,{[key]:{content:td.transcript,commNum,checkStatus:'approved'}},false);
         showToast('Comm '+commNum+' transcript added');
         render();
       });
