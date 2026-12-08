@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.444';
+const BUILD_VERSION='3.10.445';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1021,6 +1021,7 @@ function subscribeROS(){
     },e=>{console.error('ROS snapshot:',e);if(!resolved){resolved=true;resolve();}});
   });
 }
+let commTranscriptsLoaded=false; // v3.10.445: out words only fall back to hand-typed once transcripts have loaded
 function subscribeCommTranscripts(){
   if(unsubCommTranscripts)unsubCommTranscripts();
   return new Promise(resolve=>{
@@ -1032,7 +1033,10 @@ function subscribeCommTranscripts(){
         const editingThisComm=tab==='transcripts'&&trActiveKey()===commId;
         if(!editingThisComm)commTranscripts[commId]={...d.data()};
       });
+      commTranscriptsLoaded=true;
       if(!resolved){resolved=true;resolve();}
+      // a transcript marked Ready feeds the script's OUT WORDS — redraw the script if nobody is typing in it
+      else if(tab==='ros'&&rosCurrentEp&&!rosWysEdit&&!rosEditModal&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))render();
       else if(tab==='transcripts'&&!transcriptSelectedComm){
         // Typing in a Live Show Transcript block — redraw once they click out, not mid-sentence
         if(document.activeElement?.classList?.contains('tr-live-area'))trStructDirty=true;
@@ -7789,6 +7793,30 @@ function rosRowCommNum(items,i){
 }
 // Recomputes numbering, slugs, content and insert durations for v2 rows (older rows untouched).
 // Idempotent — safe to call on every render, save and export.
+// v3.10.445: OUT WORDS from the insert transcript. The last sentence of the transcript's last spoken
+// line (speaker name like "(Craig Bestenbier)" removed); over 12 words → "…" + the last 12 words.
+// Taken as is — an end card / statement at the end of the transcript comes through too (user's call).
+function trOutWords(text){
+  const lines=String(text||'').split(/\n/).map(l=>l.trim()).filter(Boolean);
+  let last=(lines[lines.length-1]||'').replace(/^\([^)]{1,60}\)\s*/,'').replace(/\s+/g,' ').trim();
+  if(!last)return'';
+  const sents=last.split(/(?<=[.!?…]["”’']?)\s+(?=\S)/).filter(x=>x.trim());
+  let sent=(sents[sents.length-1]||last).trim();
+  // a very short last sentence ("That I can promise you.") takes (the end of) the one before it too
+  if(sent.split(' ').length<6&&sents.length>1)sent=sents[sents.length-2].trim()+' '+sent;
+  const w=sent.split(' ');
+  if(w.length<=12)return sent;
+  // long sentence: start at the last natural break (comma, dash, colon, semicolon) that leaves 5–12 words
+  for(let k=w.length-12;k<=w.length-5;k++){if(k>0&&/[,;:–—-]$/.test(w[k-1])&&!/^[–—-]$/.test(w[k]))return'…'+w.slice(k).join(' ');}
+  for(let k=w.length-12;k<=w.length-5;k++){if(k>0&&/^[–—-]$/.test(w[k-1]))return'…'+w.slice(k).join(' ');}
+  return'…'+w.slice(-12).join(' ');
+}
+// Out words for a linked Insert row from its Ready transcript (the PART's own transcript for a split
+// story; the REPEAT TRANSCRIPT on a repeat airing). '' when there is no Ready transcript.
+function rosTranscriptOutWords(c,ep,part){
+  const td=c?trForEp(c,ep,part):null;
+  return td?.status==='ready'?trOutWords(td.transcript):'';
+}
 function rosApplyAuto(items,ep){
   if(!Array.isArray(items))return items;
   const nextIns=rosNextInsertComms(items);
@@ -7825,6 +7853,11 @@ function rosApplyAuto(items,ep){
         setSlug(it,withStory('INS_'+ins)+(pt&&sl?'_PT'+pt:''));
         it.content=c?(c.storyName||'')+(pt?' — PART '+pt:''):'';
         if(c){const d=pt?rosDurToSecs(pc[pt-1]):rosDurToSecs(durForCommGlobal(c));if(d)it.duration=rosSecsToStr(d);}
+        // OUT WORDS: a Ready transcript replaces words typed by hand (kept in outWordsTyped). If the
+        // transcript stops being Ready, the last pulled words stay and can be typed over again.
+        {const tw=rosTranscriptOutWords(c,ep,pt);
+          if(tw){if(!it.outWordsFromTr&&it.outWords&&it.outWords!==tw)it.outWordsTyped=it.outWords;it.outWords=tw;it.outWordsFromTr=true;}
+          else if(it.outWordsFromTr&&commTranscriptsLoaded)it.outWordsFromTr=false;}
         break;}
       case 'coldclip':
         it.label='COLD START CLIP '+cs;
@@ -8480,7 +8513,8 @@ function buildRosWysMenuHtml(epNum,itemIdx,col,partKind,partType,partBlockId){
       html+=_itemOpt('position',item.position?'✎ Edit Position':'+ Add Position');
       html+=_itemOpt('script',item.script?'✎ Edit Script':'+ Add Script Block');
     } else if(item.type==='insert'){
-      html+=_itemOpt('outWords',item.outWords?'✎ Edit Out Words':'+ Add Out Words');
+      if(item.outWordsFromTr)html+=`<div style="padding:9px 16px;font-size:13px;color:#16a34a;font-style:italic;white-space:nowrap">Out words come from the Ready transcript —<br>change the transcript to change them</div>`;
+      else html+=_itemOpt('outWords',item.outWords?'✎ Edit Out Words':'+ Add Out Words');
     } else {
       html+=`<div style="padding:9px 16px;font-size:13px;color:#9ca3af;font-style:italic;white-space:nowrap">No editable content for this item type</div>`;
     }
@@ -8633,7 +8667,11 @@ function rosWysBuildRow(item,i,epNum){
   if(getEffectiveRole()==='admin'&&item.scriptPendingChange)_descBody+=_p(`<span style="background:#fff7ed;color:#c2410c;font-weight:800;padding:1px 6px;border-radius:3px;font-size:9pt">⚠ SCRIPT CHANGED — right-click to review</span>`);
   if(item.content) _descBody+=_p(escHtml(item.content),'font-weight:normal;color:#000');
   if(_isFixedItem) _descBody+=_p('&nbsp;');
-  if(item.type==='insert'&&item.outWords&&!_isEditing('outWords'))_descBody+=_p('&nbsp;')+_p('<u><b>OUT WORDS:</b></u>')+_p(escHtml(item.outWords),'font-weight:normal;color:#000')+_p('&nbsp;');
+  if(item.type==='insert'&&item.outWords&&!_isEditing('outWords')){
+    // screen-only note on linked inserts: where the out words came from
+    const _owSrc=item.v2&&item.commNum?(item.outWordsFromTr?`<span style="font-size:8pt;font-weight:700;color:#16a34a;background:#f0fdf4;border:1px solid #86efac;border-radius:3px;padding:0 5px;margin-left:6px">✓ from Ready transcript</span>`:`<span style="font-size:8pt;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:3px;padding:0 5px;margin-left:6px">typed by hand — replaced when the transcript is Ready</span>`):'';
+    _descBody+=_p('&nbsp;')+_p('<u><b>OUT WORDS:</b></u>'+_owSrc)+_p(escHtml(item.outWords),'font-weight:normal;color:#000')+_p('&nbsp;');
+  }
   const _canScript=['live','coldstart','upnext'].includes(item.type);
   if(_canScript&&item.position&&!_isEditing('position')){
     _descBody+=_p('&nbsp;')+_p('<u><b>POSITION:</b></u>');
