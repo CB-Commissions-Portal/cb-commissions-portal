@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.445';
+const BUILD_VERSION='3.10.446';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -7798,12 +7798,13 @@ function rosRowCommNum(items,i){
 // Taken as is — an end card / statement at the end of the transcript comes through too (user's call).
 function trOutWords(text){
   const lines=String(text||'').split(/\n/).map(l=>l.trim()).filter(Boolean);
-  let last=(lines[lines.length-1]||'').replace(/^\([^)]{1,60}\)\s*/,'').replace(/\s+/g,' ').trim();
-  if(!last)return'';
-  const sents=last.split(/(?<=[.!?…]["”’']?)\s+(?=\S)/).filter(x=>x.trim());
-  let sent=(sents[sents.length-1]||last).trim();
-  // a very short last sentence ("That I can promise you.") takes (the end of) the one before it too
-  if(sent.split(' ').length<6&&sents.length>1)sent=sents[sents.length-2].trim()+' '+sent;
+  // sentences of the last two speaking turns, speaker names removed (operators only hear the words)
+  const sents=lines.slice(-2).flatMap(l=>l.replace(/^\([^)]{1,60}\)\s*/,'').replace(/\s+/g,' ').trim().split(/(?<=[.!?…]["”’']?)\s+(?=\S)/)).map(x=>x.trim()).filter(Boolean);
+  if(!sents.length)return'';
+  let sent=sents[sents.length-1];
+  // a very short last sentence ("That I can promise you." / a last turn of just "Absolutely.") takes
+  // (the end of) the sentence before it too — from the previous speaking turn if need be (v3.10.446)
+  if(sent.split(' ').length<6&&sents.length>1)sent=sents[sents.length-2]+' '+sent;
   const w=sent.split(' ');
   if(w.length<=12)return sent;
   // long sentence: start at the last natural break (comma, dash, colon, semicolon) that leaves 5–12 words
