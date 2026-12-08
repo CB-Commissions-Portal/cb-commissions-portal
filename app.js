@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.456';
+const BUILD_VERSION='3.10.457';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -269,6 +269,7 @@ let mcTab='dashboard';
 let mcEditId=null;
 let mcDraft={afmName:'',commNum:'',storyName:'',producer:'',rows:[]};
 let mcEpFilter='all';
+let mcSearch='',mcExpanded=new Set(),mcJump=true; // Music Cue Sheets episode view (v3.10.457)
 let mcImportModal=false;
 let presCalData={}; // {dateStr: {presenterKey: {entries:[{commNum,storyName,producer}|{studio}|{notAvailable}|{custom,customNote}]}}} — legacy docs hold one entry directly (see presCalEntries)
 let lineups={}; // {epNum: {director:'', presenter1:'', presenter2:'', items:[{commNum,liveStudio,liveDuration,liveNote}], savedAt}}
@@ -2210,7 +2211,7 @@ function render(){
   // Search boxes get rebuilt on every render (debounced search, or a live update from someone
   // else) — remember if the user was typing in one so the cursor goes straight back.
   const _ae=document.activeElement;
-  const _keepFocus=(_ae&&['search-inp','broadcast-search'].includes(_ae.id))?{id:_ae.id,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
+  const _keepFocus=(_ae&&['search-inp','broadcast-search','mc-search'].includes(_ae.id))?{id:_ae.id,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   // Same for a Live Show Transcript block (no id — matched by its data-key)
   const _keepTr=(_ae&&_ae.classList?.contains('tr-live-area'))?{key:_ae.dataset.key,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   const root=document.getElementById('root');
@@ -2242,6 +2243,8 @@ function render(){
   if(_presCalScroll2){if(_presCalLeft)_presCalScroll2.scrollLeft=_presCalLeft;} // vertical position: presCalAfterRender()
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
+  // Music Cue Sheets episode view: open at the next episode to air (once per tab visit)
+  if(mcJump&&tab==='musiccues'){const l=document.querySelector('.mc-ep-list');if(l){mcJump=false;const t=l.querySelector('.mc-ep-head[data-mc-next="1"]');if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   // Studio Script Build episode list: open at the episode you came from, or the next one to air
   if(rosPickJump){const l=document.querySelector('.ros-pick-list');if(l){const t=rosPickJump==='next'?l.querySelector('[data-ros-next="1"]'):l.querySelector(`.ros-ep-pick[data-ep="${rosPickJump}"]`);rosPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   if(_keepTr){const el=[...document.querySelectorAll('.tr-live-area')].find(x=>x.dataset.key===_keepTr.key);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepTr.s,_keepTr.e);}catch(_){}}}
@@ -6033,7 +6036,7 @@ function renderMusicCues(epNums){
   const userName=currentUser?.displayName||currentUser?.email||'';
 
   const allSheets=Object.entries(musicCues).map(([id,s])=>({id,...s}))
-    .filter(s=>role==='admin'||role==='production'||role==='operations'||s.afmUid===uid)
+    .filter(s=>['admin','deputyadmin','production','operations','finance'].includes(role)||s.afmUid===uid)
     .sort((a,b)=>(b.submittedAt?.seconds||b.savedAt?.seconds||0)-(a.submittedAt?.seconds||a.savedAt?.seconds||0));
 
   // ── NEW / EDIT FORM ──
@@ -6195,6 +6198,93 @@ function renderMusicCues(epNums){
         </div>
       </div>
       ${mcImportModal?renderMusicImportModal():''}
+    </div>`;
+  }
+
+  // ── EPISODE VIEW (v3.10.457) — Super Admin, Deputy Admin, Production, Operations, Finance: sheets grouped by episode in
+  // Line-Up order, with the inserts that have no sheet yet. AFM operators keep the list below.
+  if(['admin','deputyadmin','production','operations','finance'].includes(role)){
+    const today=new Date().toISOString().split('T')[0];
+    const chip='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
+    const q=mcSearch.trim().toLowerCase();
+    const sheetsFor=cn=>allSheets.filter(s=>String(s.commNum||'').trim()===String(cn));
+    const statusOf=sh=>!sh.length?'none':sh.every(s=>s.submitted)?'done':'progress';
+    const matches=(c,sh)=>!q||String(c?.commNum||'').toLowerCase().includes(q)||String(c?.storyName||'').toLowerCase().includes(q)||sh.some(s=>String(s.storyName||'').toLowerCase().includes(q)||String(s.afmName||'').toLowerCase().includes(q));
+    const shown=new Set();
+    const epBlocks=epNums.slice().sort((a,b)=>a-b).map(ep=>{
+      const order=getLineupOrderedComms(ep);
+      const extra=comms.filter(c=>!c.decommissioned&&commInEp(c,ep)&&!order.some(o=>String(o.commNum)===String(c.commNum)));
+      const list=[...order,...extra].map(c=>{const sh=sheetsFor(c.commNum);sh.forEach(s=>shown.add(s.id));return{c,sh,st:statusOf(sh)};});
+      const vis=list.filter(x=>matches(x.c,x.sh));
+      if(q&&!vis.length)return'';
+      const d=resolveDate(ep);const past=!!(d&&d<today);const accent=past?'#b91c1c':'#0066CC';
+      const n=list.length,nDone=list.filter(x=>x.st==='done').length,nProg=list.filter(x=>x.st==='progress').length,nNone=n-nDone-nProg;
+      const nCues=list.reduce((a,x)=>a+x.sh.reduce((b,s)=>b+(s.rows?.length||0),0),0);
+      const open=mcExpanded.has(String(ep))||!!q;
+      const epType=epTypeOf(ep);
+      const summary=!n?`<span style="font-size:13px;color:#9ca3af;font-style:italic">No inserts in the Line-Up yet</span>`
+        :nDone===n?`<span style="${chip};background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0">✓ ALL ${n} SUBMITTED</span>`
+        :`<span style="${chip};background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0">${nDone} / ${n} SUBMITTED</span>${nProg?`<span style="${chip};background:#fff7ed;color:#b45309;border:1px solid #fcd34d">⏳ ${nProg} IN PROGRESS</span>`:''}${nNone?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">${nNone} NO SHEET YET</span>`:''}`;
+      const rows=vis.map(({c,sh,st})=>{
+        const rep=isRepeatAiring(c,ep);
+        const stHtml=st==='none'?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">NO SHEET YET</span>`:sh.map(s=>mcStatusBadge(s)).join(' ');
+        const afm=[...new Set(sh.map(s=>s.afmName).filter(Boolean))].join(', ');
+        const cues=sh.reduce((b,s)=>b+(s.rows?.length||0),0);
+        const btns=sh.filter(s=>role==='admin').map(s=>`<button class="btn" data-mc-edit="${s.id}" style="font-size:13px;padding:4px 12px">${sh.length>1?'Open '+esc(s.afmName||'sheet'):'Open'}</button>`).join('');
+        return`<div style="display:grid;grid-template-columns:70px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 70px minmax(0,1.4fr) 140px;align-items:center;gap:14px;padding:11px 22px;border-top:1px solid ${past?'#fecaca':'#eef2f7'}">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:800;color:${accent}">${commPeek(getCommGlobal(c.commNum),esc(String(c.commNum)))}</span>
+          <span style="font-size:15px;font-weight:700;color:#111827;min-width:0">${commPeek(getCommGlobal(c.commNum),esc(c.storyName||'—'))}${c.isInHouse?' <span style="font-size:10px;font-weight:800;background:#eff6ff;color:#6b7280;padding:1px 4px;border-radius:2px;vertical-align:middle">IH</span>':''}${rep?' '+repeatTag(c,ep,10):''}</span>
+          <span style="font-size:13px;color:#6b7280">${esc(c.producer||'—')}</span>
+          <span style="font-size:13px;color:#6b7280">${afm?'AFM: '+esc(afm):'<span style="color:#9ca3af">—</span>'}</span>
+          <span style="font-size:13px;color:#6b7280;text-align:right">${sh.length?cues+' cue'+(cues===1?'':'s'):''}</span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap">${stHtml}</span>
+          <span style="display:flex;gap:6px;justify-content:flex-end">${btns}</span>
+        </div>`;}).join('');
+      return`<div style="background:${past?'#fff5f5':'#fff'};border:1px solid ${past?'#fca5a5':'#e2e8f0'};border-radius:10px;margin-bottom:12px;overflow:hidden">
+        <div class="mc-ep-head" data-ep="${ep}" data-mc-next="${!past?1:0}" title="${open?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${past?'#fecaca':'#f8fafc'};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+          <div style="min-width:0;flex:1">
+            <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+              <span style="font-size:16px;color:${accent}">${open?'▼':'▶'}</span>
+              <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${d?d.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
+              ${past?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">BROADCAST</span>`:''}
+              ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="${chip};${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
+              ${epFlagBadges(ep)}
+              <span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'};white-space:nowrap">${d?fmtDate(d):'No date set'}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+              ${summary}
+              ${isRepeatContent(ep)?`<span style="${chip};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ USES THE ORIGINAL SHEETS</span>`:''}
+              ${nCues?`<span style="font-size:13px;color:${past?'#b91c1c':'#6b7280'};margin-left:4px">${nCues} cues in total</span>`:''}
+            </div>
+          </div>
+          ${canExport&&nCues?`<button class="btn mc-export-ep" data-ep="${ep}" style="font-size:13px;padding:6px 12px;border-color:#16a34a;color:#16a34a;background:#fff;flex-shrink:0">⬇ Export Episode Excel</button>`:''}
+        </div>
+        ${open?(rows||`<div style="padding:14px 22px;font-size:14px;color:#9ca3af;font-style:italic;border-top:1px solid #eef2f7">No inserts in this episode's Line-Up yet.</div>`):''}
+      </div>`;
+    }).join('');
+    // Sheets whose commission isn't in any episode yet
+    const loose=allSheets.filter(s=>!shown.has(s.id)&&(!q||String(s.commNum||'').toLowerCase().includes(q)||String(s.storyName||'').toLowerCase().includes(q)||String(s.afmName||'').toLowerCase().includes(q)));
+    const looseHtml=loose.length?`<div style="background:#fff;border:1px dashed #cbd5e1;border-radius:10px;margin-bottom:12px;overflow:hidden">
+      <div style="padding:12px 22px;background:#f8fafc;font-size:13px;font-weight:800;letter-spacing:.6px;color:#475569">NOT IN AN EPISODE YET · ${loose.length} SHEET${loose.length===1?'':'S'}</div>
+      ${loose.map(s=>`<div style="display:flex;align-items:center;gap:14px;padding:10px 22px;border-top:1px solid #eef2f7;flex-wrap:wrap">
+        <span style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:800;color:#0066CC;width:70px">${esc(s.commNum||'—')}</span>
+        <span style="font-size:15px;font-weight:700;color:#111827;flex:1;min-width:160px">${esc(s.storyName||'Untitled')}</span>
+        <span style="font-size:13px;color:#6b7280">AFM: ${esc(s.afmName||'—')} · ${s.rows?.length||0} cues</span>${mcStatusBadge(s)}
+        ${role==='admin'?`<button class="btn" data-mc-edit="${s.id}" style="font-size:13px;padding:4px 12px">Open</button>`:''}
+      </div>`).join('')}</div>`:'';
+    return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+      <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
+        <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">MUSIC CUE SHEETS · Season ${currentSeason}</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <input id="mc-search" value="${esc(mcSearch)}" placeholder="Search commission # or story…" autocomplete="off" style="width:260px;background:#fff;border:1px solid #d1dae8;border-radius:6px;padding:8px 12px;font-size:15px;color:#111827">
+          <span style="font-size:13px;color:#9ca3af">${allSheets.length} sheets</span>
+          ${role==='admin'?`<button class="btn primary" id="mc-new-story-btn" style="font-size:14px">+ New Music Cue Sheet</button>`:''}
+        </div>
+      </div>
+      <div class="ep-wrap mc-ep-list" style="padding:16px 24px">
+        ${epBlocks||(q?'':'')}${looseHtml}
+        ${q&&!epBlocks&&!looseHtml?`<div style="text-align:center;padding:40px;color:#9ca3af;font-size:15px">Nothing matches "${esc(mcSearch)}".</div>`:''}
+      </div>
     </div>`;
   }
 
@@ -11652,7 +11742,7 @@ function bindApp(){
     if(tab===newTab)return;
     if(tab==='prescal')_presCalMonthAutoSet=false; // re-auto-jump next time calendar opens
     if(tab==='postprod')_ppWeekAutoSet=false; // re-auto-jump next time postprod opens
-    if(newTab==='musiccues')mcEpFilter='all'; // reset episode filter on tab open
+    if(newTab==='musiccues'){mcEpFilter='all';mcJump=true;} // reset episode filter on tab open; episode view jumps to the next episode
     // Save scroll position of current tab
     const curWrap=document.querySelector('.ep-wrap');
     if(curWrap)_tabScroll[tab]=curWrap.scrollTop;
@@ -13061,23 +13151,9 @@ function bindApp(){
     mcTab='dashboard';mcEditId=null;mcCommConfirmed=false;mcSelectMode=false;mcSelected=new Set();mcDirty=false;render();
     saveMusicCue(id,submitPayload);
   });
-  document.getElementById('mc-export-xl')?.addEventListener('click',async()=>{
+  document.getElementById('mc-export-xl')?.addEventListener('click',()=>{
     if(mcEpFilter==='all'){showToast('Please select an episode from the filter first.',true);return;}
-    if(!window.XLSX){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
-    const sheets=Object.values(musicCues).filter(s=>{
-      if(mcEpFilter==='all')return true;
-      const c=comms.find(c=>c.commNum===s.commNum);
-      return (c&&commInEp(c,mcEpFilter))||(s.commNum&&s.commNum.includes('E'+String(mcEpFilter).padStart(2,'0')));
-    });
-    const allRows=[['CUE','TRACK TITLE','COMPOSER','PUBLISHER','CMO','LABEL','ARTIST/PERFORMER','ALBUM NUMBER','ALBUM TITLE','TRACK NUMBER','USAGE','MUSIC TYPE','DURATION']];
-    // Channel treats the episode as one cue sheet — pool every commission's cues, A→Z by track title, renumber 1..n
-    const epCues=[];sheets.forEach(s=>{s.rows?.forEach(r=>epCues.push(r));});
-    epCues.sort((a,b)=>String(a.trackTitle||'').trim().localeCompare(String(b.trackTitle||'').trim(),'en',{sensitivity:'base',numeric:true}));
-    epCues.forEach((r,i)=>{allRows.push([i+1,r.trackTitle,r.composer,r.publisher,r.cmo,r.label||'Unknown',r.artist||r.composer,r.albumNumber||'',r.albumTitle||'N/A',r.trackNumber||'0',r.usage,r.musicType||'PRODUCTION',r.duration]);});
-    const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet(allRows);
-    ws['!cols']=[{wch:5},{wch:30},{wch:22},{wch:22},{wch:10},{wch:20},{wch:22},{wch:12},{wch:22},{wch:10},{wch:28},{wch:20},{wch:14}];
-    XLSX.utils.book_append_sheet(wb,ws,'EP'+mcEpFilter+' Music Cues');
-    XLSX.writeFile(wb,'CB-Music-Cues-S'+currentSeason+'-EP'+mcEpFilter+'.xlsx');showToast('Excel exported!');
+    mcExportEpisode(mcEpFilter).catch(err=>showToast('Export failed: '+err.message,true));
   });
 
   // Credits collapse toggle
@@ -14294,6 +14370,38 @@ document.addEventListener('change',function luSlugChange(e){
   render();
 });
 // Helper for global handler (can't call inner renderLineups functions from outside)
+// ── Music Cue Sheets episode view (v3.10.457) ──
+async function mcExportEpisode(mcEpFilter){
+  mcEpFilter=String(mcEpFilter);
+    if(!window.XLSX){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
+    const sheets=Object.values(musicCues).filter(s=>{
+      if(mcEpFilter==='all')return true;
+      const c=comms.find(c=>c.commNum===s.commNum);
+      return (c&&commInEp(c,mcEpFilter))||(s.commNum&&s.commNum.includes('E'+String(mcEpFilter).padStart(2,'0')));
+    });
+    const allRows=[['CUE','TRACK TITLE','COMPOSER','PUBLISHER','CMO','LABEL','ARTIST/PERFORMER','ALBUM NUMBER','ALBUM TITLE','TRACK NUMBER','USAGE','MUSIC TYPE','DURATION']];
+    // Channel treats the episode as one cue sheet — pool every commission's cues, A→Z by track title, renumber 1..n
+    const epCues=[];sheets.forEach(s=>{s.rows?.forEach(r=>epCues.push(r));});
+    epCues.sort((a,b)=>String(a.trackTitle||'').trim().localeCompare(String(b.trackTitle||'').trim(),'en',{sensitivity:'base',numeric:true}));
+    epCues.forEach((r,i)=>{allRows.push([i+1,r.trackTitle,r.composer,r.publisher,r.cmo,r.label||'Unknown',r.artist||r.composer,r.albumNumber||'',r.albumTitle||'N/A',r.trackNumber||'0',r.usage,r.musicType||'PRODUCTION',r.duration]);});
+    const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet(allRows);
+    ws['!cols']=[{wch:5},{wch:30},{wch:22},{wch:22},{wch:10},{wch:20},{wch:22},{wch:12},{wch:22},{wch:10},{wch:28},{wch:20},{wch:14}];
+    XLSX.utils.book_append_sheet(wb,ws,'EP'+mcEpFilter+' Music Cues');
+    XLSX.writeFile(wb,'CB-Music-Cues-S'+currentSeason+'-EP'+mcEpFilter+'.xlsx');showToast('Excel exported!');
+}
+document.addEventListener('click',function mcEpViewClick(e){
+  if(tab!=='musiccues')return;
+  const ex=e.target.closest('.mc-export-ep');
+  if(ex){e.stopPropagation();mcExportEpisode(ex.dataset.ep).catch(err=>showToast('Export failed: '+err.message,true));return;}
+  const h=e.target.closest('.mc-ep-head');
+  if(!h||e.target.closest('button,input,a,.comm-peek'))return;
+  const k=String(h.dataset.ep);if(mcExpanded.has(k))mcExpanded.delete(k);else mcExpanded.add(k);render();
+});
+document.addEventListener('input',function mcSearchInput(e){
+  if(e.target.id!=='mc-search')return;
+  mcSearch=e.target.value;clearTimeout(window._mcSearchT);window._mcSearchT=setTimeout(render,200);
+});
+
 // ── Open a commission from anywhere (v3.10.453) ── clicking a story name in Line-Ups, the Episode
 // Register or the Studio Script Build pops up EDIT COMMISSION over the page you're on. Rights are the
 // same as in the Commission List; roles that can't open the Commission List just see plain text.
