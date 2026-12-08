@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.448';
+const BUILD_VERSION='3.10.449';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -10751,7 +10751,6 @@ function renderLineups(epNums){
               ${!confirmed&&slug?`<button class="lu-slug-ok" data-commnum="${esc(String(item.commNum))}" title="Confirm this slug" style="background:#f0fdf4;border:1px solid #86efac;color:#16a34a;border-radius:4px;font-size:13px;font-weight:800;padding:3px 7px;cursor:pointer">✓</button>`:''}`
             :`<span title="${esc(slugTip)}" style="font-family:monospace;font-size:14px;font-weight:800;color:${confirmed?'#b45309':'#9ca3af'};font-style:${confirmed?'normal':'italic'}">${esc(slug||'—')}</span>`}
           <span title="How this story's insert slug will read in the Studio Script Build" style="font-family:monospace;font-size:12px;color:#6b7280;min-width:92px">${slug&&insNo?(_pc?_pc.map((_,k)=>esc(`INS_${insNo+k}_${slug}_PT${k+1}`)).join('<br>'):esc(`INS_${insNo}_${slug}`)):''}</span>
-          ${rowEdit&&cAll&&!_pc?`<button class="lu-split" data-commnum="${esc(String(item.commNum))}" title="This story goes out in two parts (PART 1 and PART 2) in this episode" style="font-size:11px;font-weight:800;padding:3px 7px;border-radius:4px;border:1px solid #c4b5fd;background:#faf5ff;color:#7c3aed;cursor:pointer;white-space:nowrap">✂ 2 PARTS</button>`:''}
           ${dupSlug?`<span style="font-size:11px;font-weight:800;color:#dc2626">⚠ SAME SLUG TWICE</span>`:''}
           ${!confirmed&&slug?`<span style="font-size:10px;font-weight:800;color:#9ca3af;letter-spacing:.5px">SUGGESTED</span>`:''}
         </span>`;
@@ -10778,10 +10777,9 @@ function renderLineups(epNums){
             return`<div style="flex-basis:100%;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:4px;padding:7px 10px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:5px">
             <span style="font-size:12px;font-weight:800;color:#7c3aed;letter-spacing:.3px">✂ BROADCAST IN ${_pc.length} PARTS</span>
             ${_pc.map((d,k)=>`<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#5b21b6">PART ${k+1}
-              ${rowEdit?`<input class="lu-part-dur" data-commnum="${esc(String(item.commNum))}" data-part="${k+1}" value="${esc(d?decToMmSs(rosDurToSecs(d)/60):'')}" placeholder="mm:ss" style="width:70px;font-family:monospace;font-size:14px;padding:4px 6px;border-radius:4px;border:${rosDurToSecs(d)?'1px solid #c4b5fd':'2px solid #dc2626'};background:#fff;color:#111827">`
-                :`<span style="font-family:monospace">${d?esc(decToMmSs(rosDurToSecs(d)/60)):'—'}</span>`}</label>`).join('')}
-            ${_pc.some(d=>!rosDurToSecs(d))?`<span style="font-size:12px;font-weight:700;color:#dc2626">Type each part's length</span>`:off?`<span style="font-size:12px;font-weight:700;color:#b45309">⚠ Parts add up to ${decToMmSs(tot/60)} — delivered is ${decToMmSs(del/60)}</span>`:`<span style="font-size:12px;color:#6b7280">Total ${decToMmSs(tot/60)}</span>`}
-            ${rowEdit?`<button class="lu-unsplit" data-commnum="${esc(String(item.commNum))}" style="margin-left:auto;font-size:11px;font-weight:700;padding:3px 8px;border-radius:4px;border:1px solid #d1d5db;background:#fff;color:#6b7280;cursor:pointer">Back to one insert</button>`:''}
+              <span style="font-family:monospace">${d?esc(decToMmSs(rosDurToSecs(d)/60)):'—'}</span></label>`).join('')}
+            ${_pc.some(d=>!rosDurToSecs(d))?`<span style="font-size:12px;font-weight:700;color:#dc2626">Part lengths missing — add them in EDIT COMMISSION</span>`:off?`<span style="font-size:12px;font-weight:700;color:#b45309">⚠ Parts add up to ${decToMmSs(tot/60)} — delivered is ${decToMmSs(del/60)}</span>`:`<span style="font-size:12px;color:#6b7280">Total ${decToMmSs(tot/60)}</span>`}
+            <span style="margin-left:auto;font-size:11px;color:#6b7280;font-style:italic">Set in Commission List → EDIT COMMISSION</span>
           </div>`;})():''}
         </div>`;
       }
@@ -11258,6 +11256,19 @@ function renderModals(epNums,nextEp){
               </div>
             </div>
           </div>
+
+          <!-- Broadcast in two parts (v3.10.449 — moved here from Line-Ups) -->
+          ${(()=>{const _pcE=commParts(_c);const _canP=canEdit(_role,'deliveredDuration');const _v=k=>_pcE&&_pcE[k]&&rosDurToSecs(_pcE[k])?decToMmSs(rosDurToSecs(_pcE[k])/60):'';
+            const _del=rosDurToSecs(durForCommGlobal(_c));
+            return`<div>
+            <div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#6b7280;margin-bottom:4px">Broadcast in Two Parts</div>
+            <div style="font-size:14px;color:#6b7280;margin-bottom:12px">One commission (one number, one payment, one Music Cue Sheet) that goes out as PART 1 and PART 2 in the same episode. The Studio Script Build gets two inserts and Transcripts get a PART 1 and a PART 2 transcript.</div>
+            <label style="display:inline-flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#111827;cursor:${_canP?'pointer':'default'}"><input type="checkbox" id="cem-split" ${_pcE?'checked':''} ${_canP?'':'disabled'} style="width:18px;height:18px;accent-color:#7c3aed"> This story airs in two parts</label>
+            <div id="cem-parts-box" style="display:${_pcE?'flex':'none'};align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:6px">
+              ${[0,1].map(k=>`<label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:800;color:#5b21b6">PART ${k+1}<input class="cem-part-dur" data-part="${k+1}" value="${esc(_v(k))}" placeholder="mm:ss" ${_canP?'':'disabled'} style="width:80px;font-family:monospace;font-size:15px;padding:5px 7px;border-radius:4px;border:1px solid #c4b5fd;background:#fff;color:#111827"></label>`).join('')}
+              <span id="cem-parts-sum" data-del="${_del||0}" style="font-size:13px;font-weight:700;color:#6b7280"></span>
+            </div>
+          </div>`;})()}
 
           <!-- Repeat airings -->
           <div>
@@ -11965,6 +11976,16 @@ function bindApp(){
   document.getElementById('cem-overlay')?.addEventListener('click',e=>{if(e.target.id==='cem-overlay')_cemClose();});
   document.getElementById('cem-decom-trigger')?.addEventListener('click',()=>{if(commEditModal===null)return;decomModal=commEditModal;decomText=comms.find(c=>c.id===commEditModal)?.decommissionMotivation||document.getElementById('cem-motivation')?.value||'';commEditModal=null;render();});
   document.getElementById('cem-undo-decom')?.addEventListener('click',()=>{if(commEditModal===null)return;const id=commEditModal;updateComm(id,'decommissioned',false);updateComm(id,'decommissionMotivation','');commEditModal=null;render();});
+  // Broadcast in two parts: show/hide the part lengths and keep the running total up to date (no re-render,
+  // so nothing else typed in the modal is lost — it all saves together with 💾 Save Changes)
+  {const sp=document.getElementById('cem-split'),box=document.getElementById('cem-parts-box'),sum=document.getElementById('cem-parts-sum');
+    const upd=()=>{if(!sum)return;const secs=[...document.querySelectorAll('.cem-part-dur')].map(inp=>{const raw=String(inp.value||'').trim();return rosDurToSecs(raw.includes(':')?raw:(raw?raw+':00':''));});
+      const tot=secs.reduce((a,b)=>a+b,0),del=Number(sum.dataset.del)||0;
+      document.querySelectorAll('.cem-part-dur').forEach((inp,k)=>{inp.style.border=secs[k]?'1px solid #c4b5fd':'2px solid #dc2626';});
+      if(secs.some(x=>!x)){sum.textContent="Type each part's length";sum.style.color='#dc2626';}
+      else if(del&&Math.abs(tot-del)>5){sum.textContent=`⚠ Parts add up to ${decToMmSs(tot/60)} — delivered is ${decToMmSs(del/60)}`;sum.style.color='#b45309';}
+      else{sum.textContent=`Total ${decToMmSs(tot/60)}`;sum.style.color='#6b7280';}};
+    if(sp&&box){sp.addEventListener('change',()=>{box.style.display=sp.checked?'flex':'none';upd();});document.querySelectorAll('.cem-part-dur').forEach(inp=>inp.addEventListener('input',upd));upd();}}
   document.getElementById('cem-hold-on')?.addEventListener('click',()=>{if(commEditModal===null)return;const id=commEditModal;updateComm(id,'onHold',true);commEditModal=null;render();});
   document.getElementById('cem-hold-off')?.addEventListener('click',()=>{if(commEditModal===null)return;const id=commEditModal;updateComm(id,'onHold',false);commEditModal=null;render();});
   document.getElementById('cem-delete-comm')?.addEventListener('click',()=>{if(commEditModal===null)return;const id=commEditModal;commEditModal=null;deleteComm(id);});
@@ -11989,6 +12010,17 @@ function bindApp(){
     // Payment
     if(canEdit(role,'approvedForPayment')&&!c.isInHouse){const el=document.getElementById('cem-paid');if(el)updateComm(id,'approvedForPayment',el.checked);}
     if(role==='admin'||role==='deputyadmin'){const el=document.getElementById('cem-insert-cost');if(el)updateComm(id,'totalInsertCost',el.value.trim());}
+    // Broadcast in two parts (v3.10.449)
+    if(canEdit(role,'deliveredDuration')){
+      const sp=document.getElementById('cem-split');
+      if(sp){
+        if(!sp.checked){if(commParts(c)){if(confirm(`Put "${c.storyName||c.commNum}" back to ONE insert?\n\nThe PART 1 / PART 2 transcripts are kept, but the script build will show one insert again.`))updateComm(id,'parts',null);}}
+        else{
+          const parts=[...document.querySelectorAll('.cem-part-dur')].map(inp=>{const raw=String(inp.value||'').trim();const secs=rosDurToSecs(raw.includes(':')?raw:(raw?raw+':00':''));return secs?rosSecsToStr(secs):'';});
+          if(JSON.stringify(parts)!==JSON.stringify(c.parts||null))updateComm(id,'parts',parts);
+        }
+      }
+    }
     // Episode allocation is read-only here (v3.10.440) — it is set by adding the story in Line-Ups
     if(role==='admin'){const el=document.getElementById('cem-prev-season');if(el&&el.checked!==!!c.prevSeason)updateComm(id,'prevSeason',el.checked);}
     // Repeat airings
