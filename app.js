@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.446';
+const BUILD_VERSION='3.10.447';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11531,7 +11531,8 @@ function renderTranscripts(epNums){
       ${!displayBlocks.length?`<div style="color:#9ca3af;font-size:16px;padding:60px 0;text-align:center">No script items for this episode yet.<br><br>Add them in <strong style="color:#111827">Studio Script Build</strong> and they will appear here.</div>`:
       displayBlocks.map((block,bi)=>{
         const isFixed=['fixed','break'].includes(block.itemType);
-        const checkStatus=block.checkStatus||'';
+        // v3.10.447: Fixed/break items have no dialogue, so nothing to check — always shown approved
+        const checkStatus=isFixed?'approved':(block.checkStatus||'');
         const accent=blockAccent(block.itemType,checkStatus);
         const labelColor=(checkStatus==='approved'||checkStatus==='inprogress')?'#111827':accent;
         const linked=block.commNum?comms.find(c=>String(c.commNum)===String(block.commNum)):null;
@@ -11539,7 +11540,7 @@ function renderTranscripts(epNums){
         const linkedPart=linked&&commParts(linked)?(block.part||0):0;
         const linkedTd=linked?trForEp(linked,ep,linkedPart):null;
         const canCheck=['admin','deputyadmin'].includes(getEffectiveRole());
-        const checkBtns=canCheck?`<div style="display:flex;gap:4px;flex-shrink:0">
+        const checkBtns=isFixed?`<span title="Bumpers and commercial breaks have no dialogue — approved automatically" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;color:#fff;background:#34A6F4;border:1px solid #34A6F4;border-radius:6px">✓ APPROVED · AUTO</span>`:canCheck?`<div style="display:flex;gap:4px;flex-shrink:0">
           <button class="btn tr-status-btn${checkStatus==='inprogress'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="inprogress" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='inprogress'?'background:#FB2C36;border-color:#FB2C36;color:#fff':'color:#FB2C36;border-color:#fecaca'}">◐ IN PROGRESS</button>
           <button class="btn tr-status-btn${checkStatus==='approved'?' is-active':''}" data-key="${esc(block.itemKey)}" data-status="approved" style="font-size:11px;padding:3px 8px;font-weight:800;letter-spacing:.3px;white-space:nowrap;${checkStatus==='approved'?'background:#34A6F4;border-color:#34A6F4;color:#fff':'color:#34A6F4;border-color:#bfdbfe'}">✓ APPROVED</button>
         </div>`:'';
