@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.451';
+const BUILD_VERSION='3.10.452';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -310,6 +310,7 @@ const DARK_MODE_ROLES=['admin','deputyadmin'];
 function canUseDarkMode(){return DARK_MODE_ROLES.includes(currentRole);}
 let rosData={}; // {epNum: {items:[{type,label,content,duration}]}}
 let rosEpModal=false; // show episode picker modal
+let rosPickJump='next'; // picker scrolls once to this episode ('next' = next one not yet broadcast)
 let rosCurrentEp=null; // currently viewed episode
 let rosScriptModal=null; // {epNum,itemIdx} — script editor modal
 let rosEditModal=null;   // {epNum,itemIdx} — full item edit modal
@@ -2241,6 +2242,8 @@ function render(){
   if(_presCalScroll2){if(_presCalLeft)_presCalScroll2.scrollLeft=_presCalLeft;} // vertical position: presCalAfterRender()
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
+  // Studio Script Build episode list: open at the episode you came from, or the next one to air
+  if(rosPickJump){const l=document.querySelector('.ros-pick-list');if(l){const t=rosPickJump==='next'?l.querySelector('[data-ros-next="1"]'):l.querySelector(`.ros-ep-pick[data-ep="${rosPickJump}"]`);rosPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   if(_keepTr){const el=[...document.querySelectorAll('.tr-live-area')].find(x=>x.dataset.key===_keepTr.key);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepTr.s,_keepTr.e);}catch(_){}}}
   if(_keepFocus){const el=document.getElementById(_keepFocus.id);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepFocus.s,_keepFocus.e);}catch(_){}}}
   if(pendingFocusId!==null){
@@ -8098,6 +8101,19 @@ function rosRowProblemBase(items,i,ep){
   return'';
 }
 
+// Episode type + studio anchors under the episode name in the Script Build top bar (v3.10.452)
+function rosEpInfoLine(ep){
+  const t=epTypeOf(ep);const c='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
+  let a1='',a2='';try{const a=getStudioAnchors(ep);a1=a.anchor1||'';a2=a.anchor2||'';}catch(_e){}
+  const an=[a1,a2].filter(Boolean);
+  return`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+    ${t==='normal'&&isPreRecordEp(ep)?'':`<span style="${c};${t==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${t==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
+    ${epFlagBadges(ep)}
+    <span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#9ca3af;margin-left:4px">🎙 STUDIO ANCHORS</span>
+    ${an.length?`<span style="font-size:14px;font-weight:700;color:#0066CC">${an.map(esc).join(' &nbsp;·&nbsp; ')}</span>`:'<span style="font-size:14px;color:#9ca3af;font-style:italic">Not marked on the Presenter Calendar</span>'}
+  </div>`;
+}
+
 function renderRunOfShow(){
   const isSuperAdmin=getEffectiveRole()==='admin';
   const isLockedScript=!!rosData[String(rosCurrentEp)]?.rosLocked;
@@ -8106,41 +8122,64 @@ function renderRunOfShow(){
   const canEditDirectorNotes=['admin','director'].includes(getEffectiveRole())&&(!isLockedScript||isSuperAdmin);
   const epNums=getEpNums().sort((a,b)=>a-b);
 
-  // Episode picker
-  if(rosEpModal){
+  // Episode picker (v3.10.452 — same look as Line-Ups: episode type, anchors, script status)
+  if(rosEpModal||!rosCurrentEp){
+    const today=new Date().toISOString().split('T')[0];
+    const chip='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
     const epList=epNums.map(ep=>{
       const d=resolveDate(ep);
-      const hasSaved=!!rosData[String(ep)]?.items?.length;
-      const past=d&&d<new Date().toISOString().split('T')[0];
-      return`<div class="ros-ep-pick" data-ep="${ep}"
-        style="background:#f9fafb;border:2px solid ${hasSaved?'#c084fc':'#d1dae8'};border-radius:10px;padding:18px 22px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;transition:all .15s"
-        onmouseover="this.style.borderColor='#c084fc';this.style.background='#f3e8ff'"
-        onmouseout="this.style.borderColor='${hasSaved?'#c084fc':'#d1dae8'}';this.style.background='#f9fafb'">
-        <div>
-          <div style="font-size:20px;font-weight:900;color:#111827;font-family:monospace">S${currentSeason} EP ${String(ep).padStart(2,'0')}</div>
-          <div style="font-size:15px;color:#6b7280;margin-top:4px">${d?new Date(d+'T00:00:00Z').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'No date set'}${past?' · <span style="color:#f85149">Broadcast</span>':''}</div>
+      const r=rosData[String(ep)]||{};
+      const items=Array.isArray(r.items)?r.items:[];
+      const hasSaved=!!items.length;
+      const past=!!(d&&d<today);
+      const accent=past?'#b91c1c':'#0066CC';
+      const epType=epTypeOf(ep);
+      let a1='',a2='';try{const _a=getStudioAnchors(ep);a1=_a.anchor1||'';a2=_a.anchor2||'';}catch(_e){}
+      const anchors=[a1,a2].filter(Boolean);
+      const secs=items.reduce((s,it)=>s+rosDurToSecs(it.duration),0);
+      // Rows to check (story left the Line-Up, out of order…) — upcoming episodes only
+      let nProb=0;if(hasSaved&&!past){try{items.forEach((_,i)=>{if(rosRowProblem(items,i,ep))nProb++;});}catch(_e){}}
+      const status=hasSaved
+        ?`<span style="${chip};background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0">✓ SCRIPT BUILT</span>`
+        :`<span style="${chip};background:#f1f5f9;color:#94a3b8;border:1px solid #e2e8f0">NOT STARTED</span>`;
+      return`<div class="ros-ep-pick" data-ep="${ep}" data-ros-next="${!past?1:0}" title="Open the S${currentSeason} EP ${String(ep).padStart(2,'0')} script"
+        style="${past?'background:#fecaca;border:1px solid #fca5a5':'background:#f8fafc;border:1px solid #e2e8f0'};border-radius:10px;padding:14px 22px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px">
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+            <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${d?d.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
+            ${past?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">BROADCAST</span>`:''}
+            ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="${chip};${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
+            ${epFlagBadges(ep)}
+            <span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'};white-space:nowrap">${d?fmtDate(d):'No date set'}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px">
+            <span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:${past?'#b91c1c':'#9ca3af'}">🎙 STUDIO ANCHORS</span>
+            ${anchors.length?`<span style="font-weight:700;color:${past?'#b91c1c':'#0066CC'}">${anchors.map(esc).join(' &nbsp;·&nbsp; ')}</span>`
+              :`<span style="color:${past?'#b91c1c':'#9ca3af'};font-style:italic">Not marked on the Presenter Calendar</span>`}
+          </div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px">
-          ${hasSaved?`<span style="font-size:13px;background:#dcfce7;color:#16a34a;padding:4px 10px;border-radius:4px;border:1px solid #86efac;font-weight:700">HAS RUN OF SHOW</span>`:''}
-          ${rosData[String(ep)]?.rosLocked?`<span style="font-size:13px;background:#fee2e2;color:#b91c1c;padding:4px 10px;border-radius:4px;border:1px solid #fca5a5;font-weight:700">🔒 LOCKED</span>`:''}
-          ${isSuperAdmin&&hasSaved?`<button class="btn ros-remove-script" data-ep="${ep}" title="Super Admin: clear this episode's script so it can be built again from scratch" style="font-size:13px;padding:5px 10px;font-weight:800;border-color:#dc2626;color:#dc2626;background:#fff">🗑 REMOVE SCRIPT</button>`:''}
-          ${isSuperAdmin&&!hasSaved&&rosData[String(ep)]?.removedItems?.length?`<button class="btn ros-restore-script" data-ep="${ep}" title="Put back the script removed ${esc(rosData[String(ep)].removedAt||'')}" style="font-size:13px;padding:5px 10px;font-weight:700;border-color:#9ca3af;color:#6b7280;background:#fff">↩ Restore removed script</button>`:''}
-          <span style="color:#c084fc;font-size:24px;font-weight:300">→</span>
+        <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+          ${nProb?`<span title="Rows that need a look — open the script to see them" style="${chip};background:#fff7ed;color:#c2410c;border:1px solid #fed7aa">⚠ ${nProb} TO CHECK</span>`:''}
+          ${r.rosLocked?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">🔒 LOCKED</span>`:''}
+          ${status}
+          ${hasSaved?`<span title="Script duration" style="font-size:18px;font-weight:800;color:${past?'#b91c1c':'#7c3aed'};font-family:monospace;min-width:64px;text-align:right">${rosSecsToStr(secs)}</span>`:''}
+          ${isSuperAdmin&&hasSaved?`<button class="btn ros-remove-script" data-ep="${ep}" title="Super Admin: clear this episode's script so it can be built again from scratch" style="font-size:12px;padding:4px 9px;font-weight:800;border-color:#dc2626;color:#dc2626;background:#fff">🗑 REMOVE</button>`:''}
+          ${isSuperAdmin&&!hasSaved&&r.removedItems?.length?`<button class="btn ros-restore-script" data-ep="${ep}" title="Put back the script removed ${esc(r.removedAt||'')}" style="font-size:12px;padding:4px 9px;font-weight:700;border-color:#9ca3af;color:#6b7280;background:#fff">↩ Restore removed script</button>`:''}
+          <span style="color:${accent};font-size:30px;font-weight:400;line-height:1;margin-left:4px">›</span>
         </div>
       </div>`;
     }).join('');
-    return`<div class="ep-wrap" style="padding:32px;max-width:680px;margin:0 auto">
-      <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0 0 24px 0">Studio Script Build — Select Episode</h2>
-      ${epList||'<div style="color:#9ca3af;font-size:18px">No episodes in the Episode Register.</div>'}
-    </div>`;
-  }
-
-  if(!rosCurrentEp){
-    return`<div class="ep-wrap" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:16px">
-      <div style="font-size:48px">📋</div>
-      <div style="font-size:22px;font-weight:900;color:#111827">Studio Script Build</div>
-      <div style="font-size:17px;color:#6b7280">Select an episode to build or view the studio script build.</div>
-      <button class="btn primary" id="ros-pick-ep-btn" style="font-size:16px;padding:12px 32px;margin-top:8px">Select Episode</button>
+    return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
+      <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
+        <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">STUDIO SCRIPT BUILD · Season ${currentSeason}</h2>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="font-size:13px;color:#9ca3af">Broadcast episodes shown in red · anchors from the Presenter Calendar</span>
+          <a href="studio-script-build-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
+        </div>
+      </div>
+      <div class="ep-wrap ros-pick-list" style="padding:16px 24px">
+        ${epList||'<div style="color:#9ca3af;font-size:18px">No episodes in the Episode Register.</div>'}
+      </div>
     </div>`;
   }
 
@@ -8276,6 +8315,7 @@ function renderRunOfShow(){
         <div>
           <span style="font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace">${epLabel}</span>
           <span style="font-size:16px;color:#6b7280;margin-left:14px">${epDateFmt}</span>
+          ${rosEpInfoLine(epNum)}
         </div>
         ${(()=>{const _ub=rosData[String(epNum)]?.updatedByName;const _ua=rosData[String(epNum)]?.updatedAtStr;return `<div style="font-size:13px;color:#6b7280;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;padding:5px 12px;line-height:1.5"><span style="color:#9ca3af;font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:11px">Last saved by</span><br><span style="color:${_ub?'#111827':'#9ca3af'};font-weight:700;font-style:${_ub?'normal':'italic'}">${esc(_ub||'Not yet saved')}</span>${_ua?`<span style="color:#9ca3af"> · ${esc(_ua)}</span>`:''}</div>`;})()}
         ${isLockedScript?(()=>{const _lb=rosData[String(epNum)]?.rosLockedBy;const _la=rosData[String(epNum)]?.rosLockedAt;return`<div style="font-size:13px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:5px 12px;font-weight:800;letter-spacing:.3px">🔒 LOCKED FOR EDITING${_lb?` · ${esc(_lb)}`:''}${_la?` · ${esc(_la)}`:''}</div>`;})():''}
@@ -8824,6 +8864,7 @@ function renderRunOfShowWysiwyg(){
       <div>
         <span style="font-size:20px;font-weight:900;color:#f472b6;font-family:monospace">${epLabel}</span>
         <span style="font-size:16px;color:#6b7280;margin-left:14px">${epDateFmt}</span>
+        ${rosEpInfoLine(epNum)}
       </div>
       ${(()=>{const _ub=rosData[String(epNum)]?.updatedByName;const _ua=rosData[String(epNum)]?.updatedAtStr;return `<div style="font-size:13px;color:#6b7280;background:#fff;border:1px solid #d1dae8;border-radius:6px;padding:5px 12px;line-height:1.5"><span style="color:#9ca3af;font-weight:600;text-transform:uppercase;letter-spacing:.5px;font-size:11px">Last saved by</span><br><span style="color:${_ub?'#111827':'#9ca3af'};font-weight:700;font-style:${_ub?'normal':'italic'}">${esc(_ub||'Not yet saved')}</span>${_ua?`<span style="color:#9ca3af"> · ${esc(_ua)}</span>`:''}</div>`;})()}
       ${isLockedScript?`<div style="font-size:13px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:5px 12px;font-weight:800;letter-spacing:.3px">🔒 LOCKED FOR EDITING</div>`:''}
@@ -8899,7 +8940,7 @@ function renderRosExports(){
   return`<div style="display:flex;flex-direction:column;height:100%;overflow:hidden">
     <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;gap:16px;flex-shrink:0;flex-wrap:wrap">
       <button class="btn" id="ros-pick-ep-btn" style="font-size:15px;padding:8px 16px">◀ Episodes</button>
-      <div><span style="font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace">${epLabel}</span><span style="font-size:16px;color:#6b7280;margin-left:14px">${epDateFmt}</span></div>
+      <div><span style="font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace">${epLabel}</span><span style="font-size:16px;color:#6b7280;margin-left:14px">${epDateFmt}</span>${rosEpInfoLine(epNum)}</div>
       <span style="margin-left:auto;font-size:20px;font-weight:900;color:#7c3aed;font-family:monospace">SCRIPT DURATION: ${rosSecsToStr(items.reduce((s,it)=>s+rosDurToSecs(it.duration),0))}</span>
     </div>
     ${rosTabBarHtml('exp',epNum)}
@@ -8983,7 +9024,7 @@ function getHelpPages(){
       title:'Studio Script Build — Overview',
       icon:'🎬',
       content:`<p>The <strong>Studio Script Build</strong> tab is where you construct and manage the complete studio running order for each episode. It feeds directly into the Word studio script, the ROS PDF, and the VT list.</p>
-      <p><strong>Selecting an episode:</strong> When you open the tab you see the episode picker. Each tile shows the episode code, broadcast date, and a <span style="color:#16a34a;font-weight:700">HAS RUN OF SHOW</span> badge if a script has been saved. Click a tile to open it.</p>
+      <p><strong>Selecting an episode:</strong> When you open the tab you see the episode picker. Each row shows the episode code, broadcast date, NORMAL or ★ EXTENDED (plus PRE-RECORD / REPEAT CONTENT where set), the studio anchors from the Presenter Calendar, and <span style="color:#16a34a;font-weight:700">✓ SCRIPT BUILT</span> with the script duration once a script has been saved. Broadcast episodes are red, like Line-Ups. Click a row to open it.</p>
       <p><strong>Item types &amp; colours:</strong></p>
       <ul>
         <li><span style="color:#0066CC;font-weight:700">■ Live/Link</span> — Opening Link, Links to Inserts, Studio Interview, Closing Link. Has script, slugs &amp; sound.</li>
@@ -10828,7 +10869,7 @@ function renderLineups(epNums){
       <div class="lu-ep-header" data-lu-ep="${ep}" style="${past?'background:#fecaca':'background:#f8fafc'};padding:18px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;cursor:pointer;user-select:none" title="${collapsed?'Click to expand':'Click to collapse'}">
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
           <span class="lu-chevron" style="font-size:18px;color:${epAccent};margin-right:2px">${collapsed?'▶':'▼'}</span>
-          <span style="font-size:20px;font-weight:900;color:${epAccent};font-family:monospace">2026 | ${epLabel}</span>
+          <span style="font-size:20px;font-weight:900;color:${epAccent};font-family:monospace">${epDate?epDate.slice(0,4):'2026'} | ${epLabel}</span>
           ${past?`<span style="background:#fee2e2;color:#b91c1c;font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;border:1px solid #fca5a5;letter-spacing:.5px">BROADCAST</span>`:''}
           ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
           ${epFlagBadges(ep)}
@@ -15995,7 +16036,7 @@ document.addEventListener('click',function rosHandler(e){
     render();
     return;
   }
-  if(e.target.id==='ros-pick-ep-btn'){rosEpModal=true;rosCurrentEp=null;rosWysActive=false;rosExportActive=false;rosAddAt=null;render();return;}
+  if(e.target.id==='ros-pick-ep-btn'){rosPickJump=rosCurrentEp||'next';rosEpModal=true;rosCurrentEp=null;rosWysActive=false;rosExportActive=false;rosAddAt=null;render();return;}
   {const rm=e.target.closest('.ros-remove-script');if(rm){e.stopPropagation();rosRemoveScript(Number(rm.dataset.ep));return;}}
   {const rs=e.target.closest('.ros-restore-script');if(rs){e.stopPropagation();rosRestoreScript(Number(rs.dataset.ep));return;}}
   {const ab=e.target.closest('.ros-addat');if(ab){const i=Number(ab.dataset.idx);const its=rosGetCurrentItems();rosFlushDomToItems(its);
