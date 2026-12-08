@@ -231,7 +231,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.454';
+const BUILD_VERSION='3.10.455';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2949,8 +2949,11 @@ function renderEpisodes(epNums,paid,remaining){
   const episodes=epNums.map(n=>({ep:n,date:resolveDate(n),stories:sortByLineup(comms.filter(c=>commInEp(c,n)&&!c.decommissioned),n)}));
 
   return`<div class="ep-wrap">
-<div class="ep-reg-header no-print">
-  <div style="font-size:20px;font-weight:900;color:#111827;margin-bottom:14px">Episode Register</div>
+<div class="ep-reg-header no-print" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+    <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">EPISODE REGISTER · Season ${currentSeason}</h2>
+    <span style="font-size:13px;color:#9ca3af">Broadcast episodes shown in red · click an episode to see its stories</span>
+  </div>
   ${currentRole==='editorial'?`<div class="info-box" style="margin-bottom:14px"><strong>Editorial view</strong> — Contracted: <strong>${settings.contractedMinutes||438}</strong> · Paid: <strong>${paid.toFixed(1)}</strong> · Remaining: <strong>${remaining.toFixed(1)}</strong></div>`:''}
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <button class="btn primary" id="export-pdf-btn" style="font-size:15px;padding:8px 16px">⬇ Export PDF</button>
@@ -2965,7 +2968,7 @@ function renderEpisodes(epNums,paid,remaining){
     <span class="count-lbl" style="margin-left:0;font-size:15px">${episodes.length} episodes</span>
   </div>
 </div>
-<div class="ep-reg-list">
+<div class="ep-reg-list" style="padding:16px 24px">
 ${episodes.map(({ep,date,stories})=>{
   const k=String(ep),epType=epTypeOf(ep);
   // Ep Content = sum of ALL delivered durations (paid + inhouse)
@@ -2976,31 +2979,45 @@ ${episodes.map(({ep,date,stories})=>{
   const nonMins=stories.filter(s=>s.isInHouse).reduce((s,c)=>s+toDecimalMins(c.deliveredDuration||c.commDuration),0);
   const isEd=editingDate===ep;
   const isExpEp=expandedEps.has(String(ep));
-  return`<div class="ep-card" style="margin-bottom:8px">
-<div class="ep-head" style="cursor:pointer" data-ep-toggle="${ep}">
-  <span class="ep-num">EP ${ep}</span>
-  ${ep===1?`<span style="color:#6b7280;font-size:14px">${fmtDate('2026-04-05')} <span style="color:#6b7280;font-size:12px">(fixed)</span></span>`:isEd?`<input type="date" class="ep-date-inp" id="ep-date-inp" value="${tempDate}">`:
-  `<span class="ep-date-btn" data-ep-date="${ep}">${fmtDate(date)}${currentRole==='admin'?' ✎':''}</span>`}
-  <span style="font-size:16px;color:#6b7280;font-weight:500">${stories.length} ${stories.length===1?'story':'stories'}</span>
-  <span style="display:inline-flex;align-items:center;gap:16px;margin-left:12px;padding-left:12px;border-left:1px solid #d1dae8;font-size:15px;flex-wrap:wrap">
-    <span style="color:#6b7280">Allocated: ${isRepeatContent(ep)?`<strong style="color:#475569;font-size:15px">— Repeat content</strong>`:`<strong style="color:#0066CC;font-family:'JetBrains Mono',monospace;font-size:17px">${fmtHMS(allocMinsForEp(ep))}</strong>`}</span>
-    <span style="color:#6b7280">Ep Content: <strong style="color:#111827;font-family:'JetBrains Mono',monospace;font-size:17px">${fmtHMS(epContentMins)}</strong></span>
-    <span style="color:#6b7280">Insert Mins: ${isRepeatContent(ep)?`<strong style="color:#475569;font-family:'JetBrains Mono',monospace;font-size:15px">${fmtHMS(insertMins)}</strong>`:insertMinsDisplay(insertMins,allocMinsForEp(ep))}</span>
-    <span style="color:#6b7280">Non-Insert: <strong style="color:#b45309;font-family:'JetBrains Mono',monospace;font-size:17px">${fmtHMS(nonMins)}</strong></span>
-    ${(settings.epOnAir||{})[k]?`<span style="color:#6b7280;border-left:1px solid #d1dae8;padding-left:12px">On-Air: <strong style="color:#3fb950;font-family:'JetBrains Mono',monospace;font-size:17px">${esc((settings.epOnAir||{})[k])}</strong></span>`:''}
-  </span>
-  <div class="type-toggle no-print" style="margin-left:auto" onclick="event.stopPropagation()">
-    <button class="type-btn normal${epType==='normal'&&!isPreRecordEp(ep)?' on':''}" data-eptype="${k}" data-val="normal" title="${isPreRecordEp(ep)?'Make this a normal live episode (removes Pre-Record)':'Normal live episode'}">Normal</button>
-    <button class="type-btn extended${epType==='extended'?' on':''}" data-eptype="${k}" data-val="extended">Extended</button>
-    <button class="type-btn prerecord${isPreRecordEp(ep)?' on':''}" data-prerec-ep="${k}" style="margin-left:8px" title="Mark this episode as a Holiday Pre-Record — it will appear on the Holiday Pre-Records tab">Pre-Record</button>
-    ${isPreRecordEp(ep)?`<button class="type-btn repeat${isRepeatContent(ep)?' on':''}" data-repeat-ep="${k}" title="This pre-record episode contains repeat content — it is left out of the minutes ticker">Repeat Content</button>`:''}
+  // v3.10.455 — same look as Line-Ups / Studio Script Build
+  const past=!!(date&&date<new Date().toISOString().split('T')[0]);
+  const accent=past?'#b91c1c':'#0066CC';
+  const chip='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
+  const lbl=t=>`<span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:${past?'#b91c1c':'#9ca3af'};margin-right:6px">${t}</span>`;
+  const mono=(v,col)=>`<strong style="color:${col};font-family:'JetBrains Mono',monospace;font-size:15px">${v}</strong>`;
+  const sep=`<span style="width:1px;height:16px;background:${past?'#fca5a5':'#d1dae8'}"></span>`;
+  const onAir=(settings.epOnAir||{})[k];
+  const tb='font-size:13px;padding:4px 10px';
+  return`<div class="ep-card" style="background:${past?'#fff5f5':'#fff'};border:1px solid ${past?'#fca5a5':'#e2e8f0'};border-radius:10px;margin-bottom:12px;overflow:hidden;box-shadow:none">
+<div data-ep-toggle="${ep}" title="${isExpEp?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${past?'#fecaca':'#f8fafc'};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+  <div style="min-width:0;flex:1">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span class="no-print" style="font-size:16px;color:${accent}">${isExpEp?'▼':'▶'}</span>
+      <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${date?date.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
+      ${past?`<span style="${chip};background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">BROADCAST</span>`:''}
+      ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="${chip};${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
+      ${epFlagBadges(ep)}
+      ${ep===1?`<span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'}">${fmtDate('2026-04-05')} <span style="font-size:12px">(fixed)</span></span>`:isEd?`<input type="date" class="ep-date-inp" id="ep-date-inp" value="${tempDate}">`:
+      currentRole==='admin'?`<span class="ep-date-btn" data-ep-date="${ep}" title="Change the broadcast date" style="font-size:15px;padding:3px 10px;color:${past?'#b91c1c':'#4b5563'}">${fmtDate(date)} ✎</span>`
+      :`<span style="font-size:15px;color:${past?'#b91c1c':'#6b7280'}">${fmtDate(date)}</span>`}
+      <span style="font-size:14px;color:${past?'#b91c1c':'#6b7280'};font-weight:600">${stories.length} ${stories.length===1?'story':'stories'}</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:9px">
+      <span>${lbl('ALLOCATED')}${isRepeatContent(ep)?`<strong style="color:#475569;font-size:14px">— Repeat content</strong>`:mono(fmtHMS(allocMinsForEp(ep)),'#0066CC')}</span>${sep}
+      <span>${lbl('EP CONTENT')}${mono(fmtHMS(epContentMins),'#111827')}</span>${sep}
+      <span>${lbl('INSERT MINS')}${isRepeatContent(ep)?mono(fmtHMS(insertMins),'#475569'):insertMinsDisplay(insertMins,allocMinsForEp(ep))}</span>${sep}
+      <span>${lbl('NON-INSERT')}${mono(fmtHMS(nonMins),'#b45309')}</span>${sep}
+      <span>${lbl('ON-AIR')}${onAir?mono(esc(onAir),'#16a34a'):`<span style="color:#9ca3af;font-size:14px">—</span>`}</span>
+    </div>
   </div>
-  ${isPreRecordEp(ep)&&epType!=='extended'?'':`<span style="font-size:15px;font-weight:600;margin-left:4px;color:${epType==='extended'?'#d29922':'#3fb950'}">${epType==='extended'?'★ Extended':'Normal'}</span>`}
-  ${isPreRecordEp(ep)?`<span style="font-size:15px;font-weight:700;margin-left:6px;color:#7c3aed">● Pre-Record</span>`:''}
-  ${isRepeatContent(ep)?`<span style="font-size:15px;font-weight:700;margin-left:6px;color:#475569">↺ Repeat Content</span>`:''}
-  <span style="font-size:15px;color:#9ca3af;margin-left:8px" class="no-print">${isExpEp?'▲':'▼'}</span>
+  ${currentRole!=='admin'?'':`<div class="type-toggle no-print" style="display:flex;align-items:center;gap:6px;flex-shrink:0" onclick="event.stopPropagation()">
+    <button class="type-btn normal${epType==='normal'&&!isPreRecordEp(ep)?' on':''}" data-eptype="${k}" data-val="normal" style="${tb}" title="${isPreRecordEp(ep)?'Make this a normal live episode (removes Pre-Record)':'Normal live episode'}">Normal</button>
+    <button class="type-btn extended${epType==='extended'?' on':''}" data-eptype="${k}" data-val="extended" style="${tb}">Extended</button>
+    <button class="type-btn prerecord${isPreRecordEp(ep)?' on':''}" data-prerec-ep="${k}" style="${tb};margin-left:6px" title="Mark this episode as a Holiday Pre-Record — it will appear on the Holiday Pre-Records tab">Pre-Record</button>
+    ${isPreRecordEp(ep)?`<button class="type-btn repeat${isRepeatContent(ep)?' on':''}" data-repeat-ep="${k}" style="${tb}" title="This pre-record episode contains repeat content — it is left out of the minutes ticker">Repeat Content</button>`:''}
+  </div>`}
 </div>
-${isExpEp?`<div style="overflow:hidden">`+'':(``)}${isExpEp&&stories.length>0?`<div class="ep-body"><table class="ep-tbl"><thead><tr>
+${isExpEp&&stories.length>0?`<div class="ep-body"><table class="ep-tbl"><thead><tr>
 <th style="width:44px;text-align:center">#</th>
 <th>Story Name</th>
 <th style="text-align:right">Comm #</th>
@@ -3029,18 +3046,15 @@ return`<tr data-ep-row="${s.id}">
 </td>
 <td style="text-align:center">${s.approvedForPayment?`<span class="badge paid">Paid</span>`:s.isInHouse?`<span class="badge ih">In-House</span>`:`<span class="badge pending">Pending</span>`}</td>
 </tr>`;}).join('')}
-</tbody></table></div>`:`<div style="padding:10px 14px;color:#6b7280;font-size:14px;font-style:italic">No stories assigned yet.</div>`}
-<div class="ep-foot">
-  <div class="ep-stat">Ep Content: <b style="color:#111827">${fmtHMS(epContentMins)}</b></div>
-  <div class="ep-stat">Insert Mins: <b class="gr">${fmtHMS(insertMins)}</b></div>
-  <div class="ep-stat">Non-Insert: <b class="am">${fmtHMS(nonMins)}</b></div>
-  <div class="ep-stat">Type: <b style="color:#111827">${epTypeLabel(ep)}${isRepeatContent(ep)?' · Repeat Content':''}</b></div>
-  <div class="ep-stat no-print" style="margin-left:auto;display:flex;align-items:center;gap:8px">
+</tbody></table></div>`:isExpEp?`<div style="padding:14px 22px;color:#6b7280;font-size:14px;font-style:italic">No stories in this episode's Line-Up yet.</div>`:''}
+${isExpEp?`<div class="ep-foot" style="padding:12px 22px">
+  <div class="ep-stat" style="display:flex;align-items:center;gap:8px">
     <span style="color:#6b7280;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px">On-Air Duration:</span>
-    ${['admin','deputyadmin'].includes(currentRole)?`<input class="ep-onair-inp" data-ep="${ep}" value="${esc((settings.epOnAir||{})[k]||'')}" placeholder="00:00:00" style="background:#f9fafb;border:1px solid #d1dae8;border-radius:5px;color:#3fb950;font-size:15px;font-family:'JetBrains Mono',monospace;padding:4px 8px;width:100px;outline:none;text-align:center">`:
+    ${['admin','deputyadmin'].includes(currentRole)?`<input class="ep-onair-inp" data-ep="${ep}" value="${esc((settings.epOnAir||{})[k]||'')}" placeholder="00:00:00" style="background:#f9fafb;border:1px solid #d1dae8;border-radius:5px;color:#3fb950;font-size:15px;font-family:'JetBrains Mono',monospace;padding:5px 10px;width:110px">`:
     `<strong style="color:#3fb950;font-family:'JetBrains Mono',monospace;font-size:15px">${esc((settings.epOnAir||{})[k]||'—')}</strong>`}
+    <span style="color:#9ca3af;font-size:13px">the actual length of the show as broadcast</span>
   </div>
-</div>
+</div>`:''}
 </div>`;}).join('')}
 ${episodes.length===0?`<div style="color:#6b7280;padding:32px;text-align:center;font-size:16px">No episodes yet. Assign a broadcast episode from the Comm List tab.</div>`:''}
 </div></div>`;}
@@ -12040,16 +12054,16 @@ function bindApp(){
     }
   });
 
-  document.querySelectorAll('[data-eptype]').forEach(btn=>btn.addEventListener('click',()=>{const k=btn.dataset.eptype;settings.epTypes={...(settings.epTypes||{}),[k]:btn.dataset.val};
+  document.querySelectorAll('[data-eptype]').forEach(btn=>btn.addEventListener('click',()=>{if(currentRole!=='admin')return;const k=btn.dataset.eptype;settings.epTypes={...(settings.epTypes||{}),[k]:btn.dataset.val};
     // "Normal" means a normal live episode — on a pre-record it takes Pre-Record (and Repeat Content) off
     if(btn.dataset.val==='normal'&&(settings.preRecordEps||{})[k]){const m={...settings.preRecordEps};delete m[k];settings.preRecordEps=m;const r={...(settings.repeatEps||{})};delete r[k];settings.repeatEps=r;}
     saveSettings();render();}));
   // Pre-Record flag — independent of Normal/Extended/Repeat (an Extended ep can also be a pre-record)
-  document.querySelectorAll('[data-prerec-ep]').forEach(btn=>btn.addEventListener('click',()=>{const k=btn.dataset.prerecEp;const m={...(settings.preRecordEps||{})};
+  document.querySelectorAll('[data-prerec-ep]').forEach(btn=>btn.addEventListener('click',()=>{if(currentRole!=='admin')return;const k=btn.dataset.prerecEp;const m={...(settings.preRecordEps||{})};
     if(m[k]){delete m[k];const r={...(settings.repeatEps||{})};delete r[k];settings.repeatEps=r;} // un-marking Pre-Record also clears Repeat Content
     else m[k]=true;
     settings.preRecordEps=m;saveSettings();render();}));
-  document.querySelectorAll('[data-repeat-ep]').forEach(btn=>btn.addEventListener('click',()=>{const k=btn.dataset.repeatEp;const r={...(settings.repeatEps||{})};if(r[k])delete r[k];else r[k]=true;settings.repeatEps=r;saveSettings();render();}));
+  document.querySelectorAll('[data-repeat-ep]').forEach(btn=>btn.addEventListener('click',()=>{if(currentRole!=='admin')return;const k=btn.dataset.repeatEp;const r={...(settings.repeatEps||{})};if(r[k])delete r[k];else r[k]=true;settings.repeatEps=r;saveSettings();render();}));
   // On-Air Duration
   // Commission Excel export
   document.getElementById('ep-comm-export-btn')?.addEventListener('click',()=>exportCommissionsXLSX());
