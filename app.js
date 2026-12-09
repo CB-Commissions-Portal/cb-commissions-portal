@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.465';
+const BUILD_VERSION='3.10.466';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11393,8 +11393,8 @@ function renderModals(epNums,nextEp){
         :`<div style="font-size:14px;color:#9ca3af;font-style:italic">No Repeat Content episodes yet — mark an episode Pre-Record + Repeat Content in the Episode Register first.</div>`;
       // Status rows (On Hold / Decommission / Previous Season)
       const _row=(title,desc,ctrl)=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid #f1f5f9">
-        <div style="min-width:0"><div style="font-size:15px;font-weight:700;color:#111827">${title}</div>${desc?`<div style="font-size:12px;color:#9ca3af;margin-top:2px">${desc}</div>`:''}</div>
-        <div style="flex-shrink:0;display:flex;align-items:center;gap:8px">${ctrl}</div></div>`;
+        <div style="flex:1 1 55%;min-width:0"><div style="font-size:15px;font-weight:700;color:#111827">${title}</div>${desc?`<div style="font-size:12px;color:#9ca3af;margin-top:2px">${desc}</div>`:''}</div>
+        <div style="flex:0 1 auto;max-width:45%;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;text-align:right;gap:8px">${ctrl}</div></div>`;
       const _sBtn='font-size:14px;padding:6px 14px;font-weight:700';
       const _holdCtrl=_canAdmin
         ?(_c.onHold?`<button id="cem-hold-off" class="btn" style="${_sBtn};border-color:#f97316;color:#f97316">↩ Remove Hold</button>`:`<button id="cem-hold-on" class="btn" style="${_sBtn};border-color:#f97316;color:#f97316">Place On Hold</button>`)
@@ -11433,7 +11433,7 @@ function renderModals(epNums,nextEp){
       const _delSecs=rosDurToSecs(durForCommGlobal(_c));
       const _partsHtml=`<label title="One commission (one number, one payment, one Music Cue Sheet) that goes out as PART 1 and PART 2 in the same episode. The Studio Script Build gets two inserts and Transcripts get a PART 1 and a PART 2 transcript." style="${_lblReset};display:inline-flex;align-items:center;gap:9px;font-size:15px;font-weight:700;color:#111827;cursor:${_canP?'pointer':'default'}"><input type="checkbox" id="cem-split" ${_pcE?'checked':''} ${_canP?'':'disabled'} style="width:17px;height:17px;margin:0;accent-color:#7c3aed"> This story airs in two parts</label>
         <div id="cem-parts-box" style="display:${_pcE?'flex':'none'};align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;background:#faf5ff;border:1px solid #c4b5fd;border-radius:8px">
-          ${[0,1].map(k=>`<label style="${_lblReset};display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:#5b21b6">PART ${k+1}<input class="cem-part-dur" data-part="${k+1}" value="${esc(_pv(k))}" placeholder="mm:ss" ${_canP?'':'disabled'} style="width:80px;margin:0;font-family:monospace;font-size:15px;padding:5px 7px;border-radius:5px;border:1px solid #c4b5fd;background:#fff;color:#111827"></label>`).join('')}
+          ${[0,1].map(k=>`<label style="${_lblReset};display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:#5b21b6">PART ${k+1}<input class="cem-part-dur" data-part="${k+1}" value="${esc(_pv(k))}" placeholder="mm:ss" ${_canP?'':'disabled'} style="width:96px;box-sizing:border-box;margin:0;font-family:monospace;font-size:15px;padding:5px 7px;border-radius:5px;border:1px solid #c4b5fd;background:#fff;color:#111827"></label>`).join('')}
           <span id="cem-parts-sum" data-del="${_delSecs||0}" style="font-size:13px;font-weight:700;color:#6b7280"></span>
         </div>`;
       // Payment
