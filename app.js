@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.464';
+const BUILD_VERSION='3.10.465';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -8543,7 +8543,7 @@ function rosLinkModalHtml(items,epNum){
     }
     return`<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:7px 8px;color:#9ca3af;font-family:monospace">${i+1}.</td><td style="padding:7px 8px;font-weight:700;white-space:normal">${esc(it.label||'')}</td><td style="padding:7px 8px;font-family:monospace;font-size:12px;color:#b45309;white-space:normal">${esc(old)}</td><td style="padding:7px 8px;white-space:normal">${pick}</td></tr>`;
   }).join('');
-  return`<div class="modal-overlay" id="ros-link-overlay"><div class="modal" style="width:min(1100px,96vw);max-height:92vh;display:flex;flex-direction:column">
+  return`<div class="modal-overlay" id="ros-link-overlay"><div class="modal" style="width:1100px;max-width:96vw;max-height:92vh;display:flex;flex-direction:column">
     <h3 style="margin:0 0 6px">🔗 Link this script to Line-Ups</h3>
     <p style="margin:0 0 12px;color:#6b7280;font-size:14px">Each row below is linked to its story, so its slug, content and (for inserts) duration come from Line-Ups from now on. Check the stories — anything red needs a choice. Typed script, cameras, sound and transcripts stay exactly as they are. A copy of the current rows is kept so a Super Admin can undo this.</p>
     <div style="flex:1;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px">
@@ -11291,7 +11291,7 @@ function renderModals(epNums,nextEp){
     const _ei=(rosData[String(epNum)]?.items||[])[itemIdx]||{};
     const _eTS={fixed:{label:'#6b7280',badge:'',badgeBg:'#f3f4f6'},live:{label:'#1d4ed8',badge:'LIVE',badgeBg:'#dbeafe'},insert:{label:'#b45309',badge:'INSERT',badgeBg:'#fef3c7'},coldstart:{label:'#7c3aed',badge:'COLD START',badgeBg:'#ede9fe'},upnext:{label:'#15803d',badge:'UP NEXT',badgeBg:'#dcfce7'},break:{label:'#9ca3af',badge:'BREAK',badgeBg:'#f3f4f6'}};
     const _ts=_eTS[_ei.type]||_eTS.live;
-    out+=`<div class="modal-overlay" id="ros-edit-overlay"><div class="modal" style="width:min(1600px,99vw);max-height:97vh;display:flex;flex-direction:column;padding:0;overflow:hidden">
+    out+=`<div class="modal-overlay" id="ros-edit-overlay"><div class="modal" style="width:1600px;max-width:99vw;max-height:97vh;display:flex;flex-direction:column;padding:0;overflow:hidden">
       <div style="padding:20px 24px;border-bottom:1px solid #d1dae8;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
         <div>
           ${_ts.badge?`<span style="font-size:13px;font-weight:800;background:${_ts.badgeBg};color:${_ts.label};padding:3px 12px;border-radius:4px;margin-right:8px;letter-spacing:.8px">${_ts.badge}</span>`:''}
@@ -11451,7 +11451,7 @@ function renderModals(epNums,nextEp){
         ${_crewRow('DOP','cem-dop','dop')}${_crewRow('Camera Assistant','cem-ca','ca')}${_crewRow('Editor','cem-editor','editor')}${_crewRow('AFM Op','cem-afm','afm')}
       </div>`;
       const _rptIntro=`<div style="font-size:12px;color:#9ca3af;margin:-4px 0 10px">Paid and counted once${_ep?' in EP '+esc(_ep):''}; also shows in the Line-Up, Music Cue Sheets, Transcripts and credits of the ticked episode(s).</div>`;
-      out+=`<div class="modal-overlay" id="cem-overlay"><div class="modal" style="width:min(1240px,96vw);max-width:96vw;max-height:94vh;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:14px">
+      out+=`<div class="modal-overlay" id="cem-overlay"><div class="modal" style="width:1240px;max-width:96vw;max-height:94vh;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:14px">
         <div style="padding:18px 26px;border-bottom:1px solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-shrink:0;background:#fff">
           <div style="min-width:0">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -11513,7 +11513,7 @@ function renderModals(epNums,nextEp){
         <span class="deliv-tick" style="margin-left:auto;font-size:15px;font-weight:900;color:#16a34a">${checked?'✓':''}</span>
       </label>`;
     }).join('');
-    out+=`<div class="modal-overlay" id="deliv-edit-overlay"><div class="modal" style="width:min(680px,96vw);max-height:92vh;display:flex;flex-direction:column;padding:0;overflow:hidden">
+    out+=`<div class="modal-overlay" id="deliv-edit-overlay"><div class="modal" style="width:680px;max-width:96vw;max-height:92vh;display:flex;flex-direction:column;padding:0;overflow:hidden">
       <div style="padding:20px 24px;border-bottom:1px solid #d1dae8;display:flex;align-items:center;justify-content:space-between;flex-shrink:0">
         <div>
           <div style="font-size:20px;font-weight:900;color:#111827">EP ${String(n).padStart(2,'0')} — Deliverables</div>
