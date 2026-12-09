@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.463';
+const BUILD_VERSION='3.10.464';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1433,6 +1433,13 @@ function getLineupOrderedComms(ep){
   const byNum=new Map(comms.filter(c=>!c.decommissioned).map(c=>[String(c.commNum),c]));
   return order.map(cn=>byNum.get(cn)).filter(Boolean);
 }
+// Line-Ups decide which episode a story is in (v3.10.464). A story whose Commission List episode is set
+// but which was taken out of that episode's Line-Up counts as NOT in an episode.
+function luEpOf(c){
+  const e=String(c?.broadcastEpisode||'');
+  return e&&getLineupOrder(e).includes(String(c.commNum))?e:'';
+}
+function luEpSet(ep){return new Set(getLineupOrder(ep));}
 // ── Line-Ups owns episode allocation (v3.10.440) ──
 // Adding a story to an episode's Line-Up allocates it there (c.broadcastEpisode); removing it
 // un-allocates it. EDIT COMMISSION only shows the episode. Repeat Content episodes keep their own
@@ -1654,7 +1661,7 @@ function exportCreditsPDF(epNum){
   function cGap(){return`<div class="gap"></div>`;}
   function cBigGap(){return`<div class="biggap"></div>`;}
 
-  const storyHTML=comms.filter(c=>commInEp(c,n)&&!c.decommissioned&&c.storyName&&!c.isInHouse).map((s,i)=>`
+  const storyHTML=getLineupOrderedComms(n).filter(c=>c.storyName&&!c.isInHouse).map((s,i)=>`
     ${i>0?cBigGap():''}
     <p class="story">"${esc(s.storyName.toUpperCase())}"</p>
     ${s.isLicensed
@@ -2201,7 +2208,7 @@ function getFiltered(fOverride){
   if(filter_==='hold')list=list.filter(c=>c.onHold);
   if(filter_==='inhouse')list=list.filter(c=>c.isInHouse);
   if(filter_==='ready')list=list.filter(c=>allDel(c)&&!c.approvedForPayment&&!c.decommissioned&&!c.onHold&&!c.isInHouse);
-  if(commEpFilter!=='all')list=list.filter(c=>commInEp(c,commEpFilter));
+  if(commEpFilter!=='all'){const _s=luEpSet(commEpFilter);list=list.filter(c=>_s.has(String(c.commNum)));}
   list.sort((a,b)=>{
     // Rows with no Comm # yet (new/unfinished commissions) always float to the top,
     // regardless of the active sort column, so they're never buried at the bottom.
@@ -2727,7 +2734,9 @@ function commStatusOf(c){
 }
 function commStatusBadge(c){const[k,t,tip]=commStatusOf(c);return`<span class="cst ${k}" title="${tip}">${t}</span>`;}
 function commEpBadge(c){
-  const e=c.broadcastEpisode;if(!e)return'<span style="color:var(--placeholder);font-size:14px">—</span>';
+  const e=luEpOf(c);
+  if(!e&&c.broadcastEpisode)return`<span title="Taken out of the EP ${esc(String(c.broadcastEpisode))} Line-Up — not in any episode" style="color:var(--placeholder);font-size:14px">—</span>`;
+  if(!e)return'<span style="color:var(--placeholder);font-size:14px">—</span>';
   const ph=epPhase(e);return`<span title="${ph==='aired'?'Aired':ph==='next'?'Next to air':'Still to come'} · ${esc(fmtDate(resolveDate(Number(e))))}">${epChip('EP '+e,ph==='aired'?'green':ph==='next'?'red':'blue')}</span>`;
 }
 function commTheadHtml(){return`<thead><tr>
@@ -2758,7 +2767,7 @@ function commRowHtml(c){
     const dis=!canEdit(role,field);
     const val=String(c[field]||'');
     // Show attention highlight if: assigned to episode, field is empty, role can edit it, not production role (they only do checkboxes)
-    const assigned=!!c.broadcastEpisode;
+    const assigned=!!luEpOf(c);
     const needsAttn=assigned&&!c.decommissioned&&!val&&canEdit(role,field)&&role!=='production'&&role!=='editorial';
     return`<input class="ci${needsAttn?' needs-attention':''}" value="${esc(val)}" data-field="${field}" placeholder="${ph}" ${dis?'disabled':''}>`;}
   return`<tr class="${cls}" data-id="${c.id}">
@@ -2767,7 +2776,7 @@ function commRowHtml(c){
   <div style="display:flex;flex-direction:column;gap:2px;align-items:flex-start">
     ${ci('commNum')}
     <div style="display:flex;gap:3px;flex-wrap:nowrap;align-items:center">
-      ${c.broadcastEpisode&&isEpFinalised(c.broadcastEpisode)?'<span style="background:#dcfce7;color:#15803d;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #86efac;white-space:nowrap">FINALISED</span>':''}
+      ${luEpOf(c)&&isEpFinalised(c.broadcastEpisode)?'<span style="background:#dcfce7;color:#15803d;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #86efac;white-space:nowrap">FINALISED</span>':''}
       ${c.isLicensed?'<span style="background:#dcfce7;color:#3fb950;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #86efac;white-space:nowrap">LICENSED</span>':''}
       ${c.prevSeason?'<span style="background:#f3f4f6;color:#4b5563;font-size:9px;font-weight:800;padding:1px 5px;border-radius:3px;letter-spacing:.5px;border:1px solid #d1d5db;white-space:nowrap">PREV SEASON</span>':''}
       ${repeatEpChips(c,9)}
@@ -2824,9 +2833,10 @@ function renderCommList(epNums,nextEp){
   let body;
   if(commView==='episode'){
     const groups=[];
-    const unall=filtered.filter(c=>!c.broadcastEpisode&&!commRepeatEps(c).length);
+    const _sets=epNums.slice().sort((x,y)=>Number(x)-Number(y)).map(n=>[n,luEpSet(n)]);
+    const unall=filtered.filter(c=>!_sets.some(([,st])=>st.has(String(c.commNum))));
     if(unall.length)groups.push({key:'none',rows:unall});
-    epNums.slice().sort((x,y)=>Number(x)-Number(y)).forEach(n=>{const rows=filtered.filter(c=>commInEp(c,n));if(rows.length)groups.push({key:String(n),rows});});
+    _sets.forEach(([n,st])=>{const rows=filtered.filter(c=>st.has(String(c.commNum)));if(rows.length)groups.push({key:String(n),rows});});
     body=groups.map(g=>{
       const defOpen=filtering||g.key==='none'||epPhase(g.key)==='next';
       const open=commEpToggled.has(g.key)?!defOpen:defOpen;
@@ -4623,9 +4633,7 @@ function crewTypeBadge(c,size){
 }
 function crewListStories(n){
   // Stories for an episode in Line-Up (broadcast) order — commissioned, licensed and in-house.
-  return sortByLineup(comms.filter(c=>
-    commInEp(c,n)&&!c.decommissioned&&c.storyName
-  ).sort((a,b)=>a.commNum>b.commNum?1:-1),n);
+  return getLineupOrderedComms(n).filter(c=>c.storyName); // Line-Ups only (v3.10.464)
 }
 async function exportCrewListPDF(btn,filterEp){
     btn.innerHTML='⏳ Preparing Crew List…';
@@ -11550,10 +11558,8 @@ function renderTranscripts(epNums){
 
   // ─── COMMISSION TRANSCRIPTS ─────────────────────────────────────────────
   if(transcriptView==='comm'){
-    const epFilteredComms=activeComms.filter(c=>{
-      if(transcriptEpFilter==='all')return true;
-      return commInEp(c,transcriptEpFilter);
-    });
+    const _trSet=transcriptEpFilter==='all'?null:luEpSet(transcriptEpFilter);
+    const epFilteredComms=activeComms.filter(c=>!_trSet||_trSet.has(String(c.commNum)));
     let rightPanel='';
     if(transcriptSelectedComm!==null){
       const comm=comms.find(c=>String(c.commNum)===String(transcriptSelectedComm));
