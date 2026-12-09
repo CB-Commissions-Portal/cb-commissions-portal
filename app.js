@@ -280,10 +280,11 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.466';
+const BUILD_VERSION='3.10.467';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
+let epInfoData={},unsubEpInfo=null,epInfoDirty=new Set(),epInfoNeedRender=false; // EPG + Episode Synopsis (v3.10.467)
 let tab='home',sortField='commNum',sortDir='desc',search='',filter='all',commEpFilter='all',currentSeason='39',previewRole=null;
 let studioCrew={}; // {epNum: {studioDirector:'', ad:'', ...}}
 let studioSchedule={}; // {epNum:{director,asstDir,makeup,autocue(Autocue Operator),floorMgr,production,bookingFrom,bookingTo}}
@@ -877,6 +878,35 @@ function subscribeCallSheets(){
       if(!resolved){resolved=true;resolve();}
       else if(tab==='callsheet')render();
     },e=>{console.error('CallSheets snapshot:',e);if(!resolved){resolved=true;resolve();}});
+  });
+}
+// ── EPG INFORMATION + EPISODE SYNOPSIS (v3.10.467) — one doc per episode in episode_info/{ep}:
+// {epg:'≤130 chars', synopsis:[{id,story,producer,presenter,synopsis}]}. Typed by Editorial,
+// Super Admin and Deputy Admin on the Episode Register; nothing is pulled from the Line-Up.
+const EPG_MAX=130;
+function epInfoCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
+function epInfoOf(ep){const d=epInfoData[String(ep)]||{};return{epg:d.epg||'',synopsis:Array.isArray(d.synopsis)?d.synopsis:[]};}
+async function saveEpInfo(ep){
+  const k=String(ep),d=epInfoOf(k);
+  setSyncDot('saving');
+  try{await setDoc(doc(db,'episode_info',k),{epg:d.epg,synopsis:d.synopsis,updatedAt:serverTimestamp(),updatedBy:currentUser?.displayName||currentUser?.email||''});epInfoDirty.delete(k);setSyncDot('live');}
+  catch(e){setSyncDot('offline');showToast('EPG / Synopsis save failed: '+e.message,true);}
+}
+function saveEpInfoSoon(ep){
+  const k=String(ep);epInfoDirty.add(k);
+  clearTimeout(window['_epiSave_'+k]);window['_epiSave_'+k]=setTimeout(()=>saveEpInfo(k),800);
+}
+function subscribeEpInfo(){
+  if(unsubEpInfo)unsubEpInfo();
+  return new Promise(resolve=>{
+    let resolved=false;
+    unsubEpInfo=onSnapshot(collection(db,'episode_info'),snap=>{
+      const fresh={};snap.docs.forEach(d=>{fresh[d.id]={...d.data()};});
+      epInfoDirty.forEach(k=>{if(epInfoData[k])fresh[k]=epInfoData[k];}); // keep what is still being typed
+      epInfoData=fresh;
+      if(!resolved){resolved=true;resolve();}
+      else if(tab==='episodes'){if(document.activeElement?.classList?.contains('epi-f'))epInfoNeedRender=true;else render();}
+    },e=>{console.error('Episode info snapshot:',e);if(!resolved){resolved=true;resolve();}});
   });
 }
 async function saveContractDoc(id,data){
@@ -2272,6 +2302,7 @@ function render(){
   const _ae=document.activeElement;
   const _keepFocus=(_ae&&['search-inp','broadcast-search','mc-search'].includes(_ae.id))?{id:_ae.id,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   // Same for a Live Show Transcript block (no id — matched by its data-key)
+  const _keepEpi=(_ae&&_ae.classList?.contains('epi-f'))?{key:_ae.dataset.key,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   const _keepTr=(_ae&&_ae.classList?.contains('tr-live-area'))?{key:_ae.dataset.key,s:_ae.selectionStart,e:_ae.selectionEnd}:null;
   const root=document.getElementById('root');
   const cfg=getCfg();
@@ -2309,6 +2340,7 @@ function render(){
   if(mcJump&&tab==='musiccues'){const l=document.querySelector('.mc-ep-list');if(l){mcJump=false;const t=l.querySelector('.mc-ep-head[data-mc-next="1"]');if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   // Studio Script Build episode list: open at the episode you came from, or the next one to air
   if(rosPickJump){const l=document.querySelector('.ros-pick-list');if(l){const t=rosPickJump==='next'?l.querySelector('[data-ros-next="1"]'):l.querySelector(`.ros-ep-pick[data-ep="${rosPickJump}"]`);rosPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
+  if(_keepEpi){const el=[...document.querySelectorAll('.epi-f')].find(x=>x.dataset.key===_keepEpi.key);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepEpi.s,_keepEpi.e);}catch(_){}}}
   if(_keepTr){const el=[...document.querySelectorAll('.tr-live-area')].find(x=>x.dataset.key===_keepTr.key);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepTr.s,_keepTr.e);}catch(_){}}}
   if(_keepFocus){const el=document.getElementById(_keepFocus.id);if(el&&document.activeElement!==el){el.focus({preventScroll:true});try{el.setSelectionRange(_keepFocus.s,_keepFocus.e);}catch(_){}}}
   if(pendingFocusId!==null){
@@ -3054,6 +3086,86 @@ function exportPresenterPDF(btn){
   setTimeout(()=>{win.print();btn.innerHTML='⬇ Presenter PDF';btn.disabled=false;},600);
 }
 
+function epInfoSectionHtml(ep,P){
+  const k=String(ep),d=epInfoOf(k),can=epInfoCanEdit();
+  const head=t=>`<div style="font-size:12px;font-weight:800;letter-spacing:.8px;color:${P.label};text-transform:uppercase">${t}</div>`;
+  const box='width:100%;box-sizing:border-box;background:#fff;border:1px solid #d1dae8;border-radius:6px;padding:8px 11px;font-size:15px;color:#111827;font-family:var(--font-main)';
+  const n=d.epg.length;
+  const epg=can
+    ?`<textarea class="epi-f epi-epg" data-ep="${k}" data-key="${k}|epg" maxlength="${EPG_MAX}" rows="2" placeholder="Type the EPG information (max ${EPG_MAX} characters)…" style="${box};resize:vertical">${esc(d.epg)}</textarea>
+      <div id="epi-cnt-${k}" style="font-size:12px;font-weight:700;text-align:right;margin-top:3px;color:${n>=EPG_MAX?'#b91c1c':'#9ca3af'}">${n} / ${EPG_MAX}</div>`
+    :`<div style="font-size:15px;color:${d.epg?'#111827':'#9ca3af'};white-space:pre-wrap">${d.epg?esc(d.epg):'No EPG information yet.'}</div>`;
+  const lab='font-size:11px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;margin:0 0 3px;display:block';
+  const fld=(st,f,label,ph)=>`<div style="min-width:0"><span style="${lab}">${label}</span>${can
+    ?`<input class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="${f}" data-key="${k}|${esc(st.id)}|${f}" value="${esc(st[f]||'')}" placeholder="${ph}" style="${box}">`
+    :`<div style="font-size:15px;color:#111827;font-weight:${f==='story'?700:400}">${esc(st[f]||'—')}</div>`}</div>`;
+  const stories=d.synopsis.map((st,i)=>`<div style="background:#fff;border:1px solid ${P.border};border-radius:8px;padding:12px 14px;margin-top:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <span style="font-size:13px;font-weight:800;color:${P.accent}">STORY ${i+1}</span>
+      ${can?`<button class="btn danger" data-epi-del="${k}" data-id="${esc(st.id)}" style="font-size:13px;padding:3px 10px" title="Delete this story from the synopsis">✕ Delete</button>`:''}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+      ${fld(st,'story','Story Name','Story name')}${fld(st,'producer','Producer','Producer name')}${fld(st,'presenter','Presenter','Presenter name')}
+    </div>
+    <div style="margin-top:10px"><span style="${lab}">Insert Synopsis</span>${can
+      ?`<textarea class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="synopsis" data-key="${k}|${esc(st.id)}|synopsis" rows="4" placeholder="Insert synopsis…" style="${box};resize:vertical">${esc(st.synopsis||'')}</textarea>`
+      :`<div style="font-size:15px;color:#111827;white-space:pre-wrap">${esc(st.synopsis||'—')}</div>`}</div>
+  </div>`).join('');
+  return`<div style="border-top:1px solid ${P.border};padding:16px 22px 18px;background:${P.card}">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <span style="font-size:15px;font-weight:900;color:#111827;letter-spacing:.5px">EPG &amp; EPISODE SYNOPSIS</span>
+      <button class="btn" data-epi-pdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export EPG &amp; Synopsis (PDF)</button>
+    </div>
+    ${head('EPG Information')}<div style="margin-top:6px">${epg}</div>
+    <div style="margin-top:16px">${head('Episode Synopsis')}</div>
+    ${stories||`<div style="font-size:14px;color:#9ca3af;font-style:italic;margin-top:6px">No stories in the synopsis yet.</div>`}
+    ${can?`<button class="btn" data-epi-add="${k}" style="margin-top:12px;font-size:14px;padding:6px 14px;background:#fff">+ Add story</button>`:''}
+  </div>`;
+}
+function exportEpInfoPDF(ep){
+  const k=String(ep),d=epInfoOf(k),n=Number(ep);
+  const sn=String(currentSeason).padStart(2,'0'),epStr=String(n).padStart(2,'0');
+  const tx=resolveDate(n);
+  const longD=iso=>iso?new Date(iso+'T00:00:00').toLocaleDateString('en-ZA',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}):'—';
+  const exported=new Date().toLocaleDateString('en-ZA',{day:'2-digit',month:'long',year:'numeric'});
+  const title=`CARTE BLANCHE - S${sn} E${epStr} - EPG AND EPISODE SYNOPSIS`;
+  const tdS='padding:7px 10px;font-size:12px;vertical-align:top;border-bottom:1px solid #e6ecf5';
+  const sec=t=>`<div style="background:#1a3a6a;color:#fff;padding:7px 12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin:16px 0 0">${t}</div>`;
+  const row=(l,v,i)=>`<tr style="background:${i%2?'#f7f9fc':'#fff'}"><td style="${tdS};width:28%;font-size:11px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.4px">${l}</td><td style="${tdS};font-weight:600">${v||'—'}</td></tr>`;
+  const info=[['Episode Number',`Season ${currentSeason} · Episode ${epStr}`],['TX Date',longD(tx)],['Date of Export',exported]].map((r,i)=>row(r[0],r[1],i)).join('');
+  const stories=d.synopsis.length?d.synopsis.map((st,i)=>`<table style="border:1px solid #d0d8e8;border-top:none;page-break-inside:avoid;break-inside:avoid">
+      <tr style="background:#eef3fa"><td colspan="2" style="${tdS};font-size:13px;font-weight:800;color:#1a3a6a">${i+1}. ${esc(st.story||'Untitled story')}</td></tr>
+      ${row('Producer',esc(st.producer||''),0)}${row('Presenter',esc(st.presenter||''),1)}
+      <tr><td colspan="2" style="${tdS};font-size:12px;line-height:1.5;white-space:pre-wrap">${esc(st.synopsis||'—')}</td></tr></table>`).join('')
+    :`<table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};color:#888;font-style:italic">No stories in the synopsis.</td></tr></table>`;
+  const html=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title>
+  <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;font-size:10pt;padding:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{margin:10mm;size:A4 portrait}table{width:100%;border-collapse:collapse}</style>
+  </head><body>
+  <table style="margin-bottom:6px;border-bottom:3px solid #1a3a6a">
+    <tr valign="middle">
+      <td style="width:80px;padding-bottom:10px"><img src="${BAKED_CB_LOGO}" style="height:44px;width:auto"></td>
+      <td style="text-align:center;padding:0 16px 10px">
+        <div style="font-size:17px;font-weight:900;text-transform:uppercase;letter-spacing:1.5px">CARTE BLANCHE EPG &amp; EPISODE SYNOPSIS</div>
+        <div style="font-size:11px;color:#888;margin-top:4px;font-weight:600;text-transform:uppercase">Season ${currentSeason} · Episode ${epStr} · TX: ${longD(tx)}</div>
+      </td>
+      <td style="width:80px;padding-bottom:10px"><img src="${BAKED_CAP_LOGO}" style="height:36px;width:auto;max-width:76px;display:block"></td>
+    </tr>
+  </table>
+  ${sec('Episode Information')}
+  <table style="border:1px solid #d0d8e8;border-top:none">${info}</table>
+  ${sec('EPG Information')}
+  <table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};font-size:13px;line-height:1.5;white-space:pre-wrap">${d.epg?esc(d.epg):'<span style="color:#888;font-style:italic">No EPG information.</span>'}</td></tr>
+  <tr><td style="${tdS};font-size:10px;color:#888;text-align:right;border-bottom:none">${d.epg.length} / ${EPG_MAX} characters</td></tr></table>
+  ${sec('Episode Synopsis')}
+  ${stories}
+  <div style="margin-top:14px;text-align:center;font-size:9px;color:#aaa;border-top:1px solid #ddd;padding-top:6px">CONFIDENTIAL · Combined Artists Productions · Carte Blanche Season ${currentSeason} · Episode ${epStr} · Exported ${exported}</div>
+  </body></html>`;
+  const win=window.open('','_blank');
+  if(!win){alert('Popup blocked — please allow popups for this site.');return;}
+  win.document.write(html);
+  win.document.close();
+  setTimeout(()=>win.print(),600);
+}
 function renderEpisodes(epNums,paid,remaining){
   const episodes=epNums.map(n=>({ep:n,date:resolveDate(n),stories:getLineupOrderedComms(n)})) /* Line-Ups is the only source (v3.10.463) */;
 
@@ -3164,6 +3276,7 @@ ${isExpEp?`<div class="ep-foot" style="padding:12px 22px">
     <span style="color:#9ca3af;font-size:13px">the actual length of the show as broadcast</span>
   </div>
 </div>`:''}
+${isExpEp?epInfoSectionHtml(ep,P):''}
 </div>`;}).join('')}
 ${episodes.length===0?`<div style="color:#6b7280;padding:32px;text-align:center;font-size:16px">No episodes yet. Assign a broadcast episode from the Comm List tab.</div>`:''}
 </div></div>`;}
@@ -14436,6 +14549,45 @@ async function mcExportEpisode(mcEpFilter){
     XLSX.utils.book_append_sheet(wb,ws,'EP'+mcEpFilter+' Music Cues');
     XLSX.writeFile(wb,'CB-Music-Cues-S'+currentSeason+'-EP'+mcEpFilter+'.xlsx');showToast('Excel exported!');
 }
+// EPG + Episode Synopsis (Episode Register) — v3.10.467
+document.addEventListener('input',function epInfoInput(e){
+  const el=e.target;if(!el.classList?.contains('epi-f')||!epInfoCanEdit())return;
+  const k=el.dataset.ep,d=epInfoOf(k);
+  if(el.classList.contains('epi-epg')){
+    if(el.value.length>EPG_MAX)el.value=el.value.slice(0,EPG_MAX);
+    d.epg=el.value;
+    const c=document.getElementById('epi-cnt-'+k);if(c){c.textContent=el.value.length+' / '+EPG_MAX;c.style.color=el.value.length>=EPG_MAX?'#b91c1c':'#9ca3af';}
+  }else{
+    const st=d.synopsis.find(x=>x.id===el.dataset.id);if(!st)return;
+    st[el.dataset.field]=el.value;
+  }
+  epInfoData[k]={...(epInfoData[k]||{}),epg:d.epg,synopsis:d.synopsis};
+  saveEpInfoSoon(k);
+});
+document.addEventListener('focusout',function epInfoBlur(e){
+  if(!e.target.classList?.contains('epi-f'))return;
+  const k=e.target.dataset.ep;
+  if(epInfoDirty.has(k)){clearTimeout(window['_epiSave_'+k]);saveEpInfo(k);}
+  if(epInfoNeedRender)setTimeout(()=>{if(!document.activeElement?.classList?.contains('epi-f')&&tab==='episodes'){epInfoNeedRender=false;render();}},0);
+});
+document.addEventListener('click',function epInfoClick(e){
+  const add=e.target.closest('[data-epi-add]'),del=e.target.closest('[data-epi-del]'),pdf=e.target.closest('[data-epi-pdf]');
+  if(pdf){exportEpInfoPDF(pdf.dataset.epiPdf);return;}
+  if(!epInfoCanEdit())return;
+  if(add){
+    const k=add.dataset.epiAdd,d=epInfoOf(k);
+    const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    epInfoData[k]={...(epInfoData[k]||{}),epg:d.epg,synopsis:[...d.synopsis,{id,story:'',producer:'',presenter:'',synopsis:''}]};
+    epInfoDirty.add(k);saveEpInfo(k);render();
+    setTimeout(()=>document.querySelector(`.epi-f[data-key="${k}|${id}|story"]`)?.focus(),0);
+  }else if(del){
+    const k=del.dataset.epiDel,d=epInfoOf(k),st=d.synopsis.find(x=>x.id===del.dataset.id);
+    if(!st)return;
+    if(!confirm(`Delete "${st.story||'this story'}" from the EP ${k} synopsis?`))return;
+    epInfoData[k]={...(epInfoData[k]||{}),epg:d.epg,synopsis:d.synopsis.filter(x=>x.id!==del.dataset.id)};
+    epInfoDirty.add(k);saveEpInfo(k);render();
+  }
+});
 document.addEventListener('click',function mcEpViewClick(e){
   if(tab!=='musiccues')return;
   const ex=e.target.closest('.mc-export-ep');
@@ -17202,6 +17354,7 @@ async function boot(){
         subscribeLineups().catch(e=>console.error('Lineup load error:',e)),
         subscribePostProd().catch(e=>console.error('Post prod load error:',e)),
         subscribeCallSheets().catch(e=>console.error('Call sheets load error:',e)),
+        subscribeEpInfo().catch(e=>console.error('Episode info load error:',e)),
         subscribeFCCData().catch(e=>console.error('FCC data load error:',e)),
         subscribeContracts().catch(e=>console.error('Contracts load error:',e)),
         subscribeSupplierRegs().catch(e=>console.error('Supplier registrations error:',e)),
@@ -17232,6 +17385,7 @@ async function boot(){
       if(unsubPresCalData){unsubPresCalData();unsubPresCalData=null;}
       if(unsubPresCalEnd){unsubPresCalEnd();unsubPresCalEnd=null;}
       if(unsubCallSheets){unsubCallSheets();unsubCallSheets=null;}
+      if(unsubEpInfo){unsubEpInfo();unsubEpInfo=null;}
       if(unsubContracts){unsubContracts();unsubContracts=null;}
       if(unsubSupplierRegs){unsubSupplierRegs();unsubSupplierRegs=null;}
       if(unsubContractSigningLinks){unsubContractSigningLinks();unsubContractSigningLinks=null;}
