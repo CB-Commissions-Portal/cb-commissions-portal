@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.461';
+const BUILD_VERSION='3.10.462';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -6279,9 +6279,10 @@ function renderMusicCues(epNums){
     const matches=(c,sh)=>!q||String(c?.commNum||'').toLowerCase().includes(q)||String(c?.storyName||'').toLowerCase().includes(q)||sh.some(s=>String(s.storyName||'').toLowerCase().includes(q)||String(s.afmName||'').toLowerCase().includes(q));
     const shown=new Set();
     const epBlocks=epNums.slice().sort((a,b)=>a-b).map(ep=>{
+      // Line-Ups is the only source: a story set to this episode in the Commission List but missing from the
+      // Line-Up is NOT listed here (v3.10.462) — its sheet falls to the "not in a Line-Up yet" box below.
       const order=getLineupOrderedComms(ep);
-      const extra=comms.filter(c=>!c.decommissioned&&commInEp(c,ep)&&!order.some(o=>String(o.commNum)===String(c.commNum)));
-      const list=[...order,...extra].map(c=>{const sh=sheetsFor(c.commNum);sh.forEach(s=>shown.add(s.id));return{c,sh,st:statusOf(sh)};});
+      const list=order.map(c=>{const sh=sheetsFor(c.commNum);sh.forEach(s=>shown.add(s.id));return{c,sh,st:statusOf(sh)};});
       const vis=list.filter(x=>matches(x.c,x.sh));
       if(q&&!vis.length)return'';
       const d=resolveDate(ep);const past=!!(d&&d<today);const accent=epPal(ep).accent;
@@ -6314,10 +6315,10 @@ function renderMusicCues(epNums){
         ${open?(rows||`<div style="padding:14px 22px;font-size:14px;color:#9ca3af;font-style:italic;border-top:1px solid #eef2f7">No inserts in this episode's Line-Up yet.</div>`):''}
       </div>`;
     }).join('');
-    // Sheets whose commission isn't in any episode yet
+    // Sheets whose commission isn't in any episode's Line-Up yet
     const loose=allSheets.filter(s=>!shown.has(s.id)&&(!q||String(s.commNum||'').toLowerCase().includes(q)||String(s.storyName||'').toLowerCase().includes(q)||String(s.afmName||'').toLowerCase().includes(q)));
     const looseHtml=loose.length?`<div style="background:#fff;border:1px dashed #cbd5e1;border-radius:10px;margin-bottom:12px;overflow:hidden">
-      <div style="padding:12px 22px;background:#f8fafc;font-size:13px;font-weight:800;letter-spacing:.6px;color:#475569">NOT IN AN EPISODE YET · ${loose.length} SHEET${loose.length===1?'':'S'}</div>
+      <div style="padding:12px 22px;background:#f8fafc;font-size:13px;font-weight:800;letter-spacing:.6px;color:#475569">NOT IN A LINE-UP YET · ${loose.length} SHEET${loose.length===1?'':'S'}</div>
       ${loose.map(s=>`<div style="display:flex;align-items:center;gap:14px;padding:10px 22px;border-top:1px solid #eef2f7;flex-wrap:wrap">
         <span style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:800;color:#0066CC;width:70px">${esc(s.commNum||'—')}</span>
         <span style="font-size:15px;font-weight:700;color:#111827;flex:1;min-width:160px">${esc(s.storyName||'Untitled')}</span>
@@ -6344,8 +6345,7 @@ function renderMusicCues(epNums){
   const epOptions=epNums.map(n=>`<option value="${n}" ${mcEpFilter===String(n)?'selected':''}>Episode ${String(n).padStart(2,'0')}</option>`).join('');
   const filtered=allSheets.filter(s=>{
     if(mcEpFilter==='all')return true;
-    const c=comms.find(c=>c.commNum===s.commNum);
-    return c&&commInEp(c,mcEpFilter);
+    return getLineupOrder(mcEpFilter).includes(String(s.commNum||'').trim());
   });
 
   const sheetRows=filtered.map(s=>{
@@ -14418,8 +14418,7 @@ async function mcExportEpisode(mcEpFilter){
     if(!window.XLSX){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
     const sheets=Object.values(musicCues).filter(s=>{
       if(mcEpFilter==='all')return true;
-      const c=comms.find(c=>c.commNum===s.commNum);
-      return (c&&commInEp(c,mcEpFilter))||(s.commNum&&s.commNum.includes('E'+String(mcEpFilter).padStart(2,'0')));
+      return getLineupOrder(mcEpFilter).includes(String(s.commNum||'').trim())||(s.commNum&&s.commNum.includes('E'+String(mcEpFilter).padStart(2,'0')));
     });
     const allRows=[['CUE','TRACK TITLE','COMPOSER','PUBLISHER','CMO','LABEL','ARTIST/PERFORMER','ALBUM NUMBER','ALBUM TITLE','TRACK NUMBER','USAGE','MUSIC TYPE','DURATION']];
     // Channel treats the episode as one cue sheet — pool every commission's cues, A→Z by track title, renumber 1..n
