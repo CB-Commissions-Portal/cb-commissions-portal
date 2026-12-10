@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.468';
+const BUILD_VERSION='3.10.469';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3153,8 +3153,8 @@ function epiChannelHtml(k,d,can,P){
     :`<div style="font-size:15px;color:${c.www?'#111827':'#9ca3af'};white-space:pre-wrap;font-style:${c.www?'italic':'normal'}">${c.www?esc(c.www):'No quote yet.'}</div>`;
   const ins=c.inserts.map((it,i)=>`<div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px;margin-top:10px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-      <span style="font-size:13px;font-weight:800;color:${P.accent}">INSERT ${i+1}</span>
-      ${can?`<button class="btn danger" data-epi-cdel="${k}" data-id="${esc(it.id)}" style="font-size:13px;padding:3px 10px" title="Delete this insert from the channel lineup">✕ Delete</button>`:''}
+      <span style="font-size:13px;font-weight:800;color:${P.accent}">STORY ${i+1}</span>
+      ${can?`<button class="btn danger" data-epi-cdel="${k}" data-id="${esc(it.id)}" style="font-size:13px;padding:3px 10px" title="Delete this story from the channel lineup">✕ Delete</button>`:''}
     </div>
     <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px">
       <div style="min-width:0"><span style="${EPI_LAB}">Story Name</span>${can
@@ -3164,6 +3164,9 @@ function epiChannelHtml(k,d,can,P){
         ?`<input class="epi-f epi-ci" data-ep="${k}" data-id="${esc(it.id)}" data-field="theme" data-key="${k}|c|${esc(it.id)}|theme" value="${esc(it.theme||'')}" placeholder="e.g. INVESTIGATION" style="${EPI_BOX};text-transform:uppercase">
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">${EPI_THEMES.map(t=>`<button class="btn" data-epi-theme="${k}" data-id="${esc(it.id)}" data-val="${t}" style="font-size:11px;padding:2px 8px;background:#fff;${String(it.theme||'').toUpperCase()===t?'border-color:'+P.accent+';color:'+P.accent+';font-weight:800':''}">${t}</button>`).join('')}</div>`
         :`<div style="font-size:15px;color:#111827;font-weight:700">${esc(String(it.theme||'—').toUpperCase())}</div>`}</div>
+      ${[['producer','Producer','Producer name'],['presenter','Presenter','Presenter name']].map(([f,l,ph])=>`<div style="min-width:0"><span style="${EPI_LAB}">${l}</span>${can
+        ?`<input class="epi-f epi-ci" data-ep="${k}" data-id="${esc(it.id)}" data-field="${f}" data-key="${k}|c|${esc(it.id)}|${f}" value="${esc(it[f]||'')}" placeholder="${ph}" style="${EPI_BOX}">`
+        :`<div style="font-size:15px;color:#111827">${esc(it[f]||'—')}</div>`}</div>`).join('')}
     </div>
     <div style="margin-top:10px"><span style="${EPI_LAB}">Insert Information</span>${can
       ?`<textarea class="epi-f epi-ci" data-ep="${k}" data-id="${esc(it.id)}" data-field="info" data-key="${k}|c|${esc(it.id)}|info" rows="4" placeholder="Initial insert synopsis…" style="${EPI_BOX};resize:vertical">${esc(it.info||'')}</textarea>`
@@ -3174,9 +3177,9 @@ function epiChannelHtml(k,d,can,P){
   return epiPanel('INTERNAL CHANNEL LINEUP',`<button class="btn" data-epi-cpdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export Internal Channel Lineup (PDF)</button>`,
     `<div style="font-size:13px;color:#6b7280;margin:-4px 0 12px">Sent to the channel on a Tuesday — it may still change before the show goes to air.</div>
     ${epiHead('World Wide Webb',P)}<div style="margin-top:6px">${www}</div>
-    <div style="margin-top:16px">${epiHead('Inserts',P)}</div>
-    ${ins||`<div style="font-size:14px;color:#9ca3af;font-style:italic;margin-top:6px">No inserts in the channel lineup yet.</div>`}
-    ${can?`<button class="btn" data-epi-cadd="${k}" style="margin-top:12px;font-size:14px;padding:6px 14px;background:#fff">+ Add insert</button>`:''}
+    <div style="margin-top:16px">${epiHead('Stories',P)}</div>
+    ${ins||`<div style="font-size:14px;color:#9ca3af;font-style:italic;margin-top:6px">No stories in the channel lineup yet.</div>`}
+    ${can?`<button class="btn" data-epi-cadd="${k}" style="margin-top:12px;font-size:14px;padding:6px 14px;background:#fff">+ Add story</button>`:''}
     <div style="margin-top:16px">${epiHead('Disclaimer',P)}</div>
     <div style="margin-top:6px;font-size:15px;color:#111827;font-weight:700">${EPI_DISCLAIMER} <span style="font-size:12px;color:#9ca3af;font-weight:400">(on every episode)</span></div>
     <div style="margin-top:14px;padding:10px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:6px;font-size:14px;color:#374151;line-height:1.7">${foot.join('<br>')}
@@ -3205,7 +3208,7 @@ function renderEpisodeInfo(epNums){
     const k=String(ep),d=epInfoOf(k),P=epPal(ep),open=epiOpen.has(k);
     const st=(ok,t)=>`<span style="font-weight:700;color:${ok?'#16a34a':'#9ca3af'}">${ok?'✓':'○'} ${t}</span>`;
     const line2=[st(d.epg,`EPG ${d.epg.length}/${EPG_MAX}`),st(d.synopsis.length,`Synopsis · ${d.synopsis.length} ${d.synopsis.length===1?'story':'stories'}`),
-      st(d.channel.www||d.channel.inserts.length,`Channel Lineup · ${d.channel.inserts.length} ${d.channel.inserts.length===1?'insert':'inserts'}`)].join(`<span style="color:${P.border}">|</span>`);
+      st(d.channel.www||d.channel.inserts.length,`Channel Lineup · ${d.channel.inserts.length} ${d.channel.inserts.length===1?'story':'stories'}`)].join(`<span style="color:${P.border}">|</span>`);
     return`<div style="${epCardStyle(ep)}"${epNextToAir()===Number(ep)?' data-epi-next="1"':''}>
       ${epHeadHtml(ep,{attrs:`data-epi-toggle="${k}"`,open,line2})}
       ${open?`<div style="padding:4px 22px 20px;background:${P.card}">${epiEpgSynopsisHtml(k,d,can,P)}${epiChannelHtml(k,d,can,P)}</div>`:''}
@@ -3271,13 +3274,19 @@ function exportEpChannelPDF(ep){
   const exported=new Date().toLocaleDateString('en-ZA',{day:'2-digit',month:'long',year:'numeric'});
   const title=`CARTE BLANCHE - S${sn} E${epStr} - INTERNAL CHANNEL LINEUP`;
   const tdS='padding:8px 12px;font-size:12px;vertical-align:top;border-bottom:1px solid #e6ecf5';
-  const sec=t=>`<div style="background:#1a3a6a;color:#fff;padding:7px 12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin:16px 0 0">${t}</div>`;
-  const www=`<table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};font-size:13px;line-height:1.55;font-style:italic;white-space:pre-wrap;border-bottom:none">${c.www?esc(c.www):'<span style="color:#888">—</span>'}</td></tr></table>`;
-  const ins=c.inserts.length?c.inserts.map((it,i)=>`<table style="border:1px solid #d0d8e8;border-top:none;page-break-inside:avoid;break-inside:avoid">
+  const sec=(t,sub)=>`<div style="background:#1a3a6a;color:#fff;padding:7px 12px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1px;margin:16px 0 0">${t}${sub?`<span style="font-weight:400;font-style:italic;text-transform:none;letter-spacing:.2px;margin-left:10px">${sub}</span>`:''}</div>`;
+  // Name is in the heading now, so drop a trailing "- John Webb, Executive Producer" typed into the quote
+  const quote=c.www.replace(/\s*[-–—]\s*John Webb,?\s*Executive Producer\.?\s*$/i,'');
+  // keep = one block that never splits over two pages (a story, or heading + first story)
+  const keep=h=>`<div style="page-break-inside:avoid;break-inside:avoid;display:block">${h}</div>`;
+  const www=`<table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};font-size:13px;line-height:1.55;font-style:italic;white-space:pre-wrap;border-bottom:none">${quote?esc(quote):'<span style="color:#888">—</span>'}</td></tr></table>`;
+  const ppl=it=>[['Producer',it.producer],['Presenter',it.presenter]].filter(x=>String(x[1]||'').trim()).map(([l,v])=>`<span style="color:#555;font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.4px">${l}:</span> ${esc(v)}`).join('<span style="color:#bbb;margin:0 10px">|</span>');
+  const ins=c.inserts.length?c.inserts.map((it,i)=>keep(`${i===0?sec('Stories'):''}<table style="border:1px solid #d0d8e8;${i===0?'border-top:none':'margin-top:-1px'}">
       <tr style="background:#eef3fa"><td style="${tdS};font-size:13px;font-weight:800;color:#1a3a6a">${i+1}. ${esc(it.story||'Untitled story')}</td>
         <td style="${tdS};width:34%;text-align:right;font-size:11px;font-weight:800;color:#555;letter-spacing:.5px;text-transform:uppercase">${it.theme?'Theme: '+esc(it.theme):''}</td></tr>
-      <tr><td colspan="2" style="${tdS};font-size:12px;line-height:1.55;white-space:pre-wrap;border-bottom:none">${esc(it.info||'—')}</td></tr></table>`).join('')
-    :`<table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};color:#888;font-style:italic">No inserts.</td></tr></table>`;
+      ${ppl(it)?`<tr><td colspan="2" style="${tdS};font-size:12px">${ppl(it)}</td></tr>`:''}
+      <tr><td colspan="2" style="${tdS};font-size:12px;line-height:1.55;white-space:pre-wrap;border-bottom:none">${esc(it.info||'—')}</td></tr></table>`)).join('')
+    :keep(`${sec('Stories')}<table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};color:#888;font-style:italic">No stories.</td></tr></table>`);
   const foot=epiFooterLinesHtml(epiLinks(),(u,t)=>u?`<a href="${esc(u)}" style="color:#1a3a6a;font-weight:700">${t}</a>`:`<strong>${t}</strong>`);
   const html=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title>
   <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;font-size:10pt;padding:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{margin:10mm;size:A4 portrait}table{width:100%;border-collapse:collapse}</style>
@@ -3292,11 +3301,11 @@ function exportEpChannelPDF(ep){
       <td style="width:80px;padding-bottom:10px"><img src="${BAKED_CAP_LOGO}" style="height:36px;width:auto;max-width:76px;display:block"></td>
     </tr>
   </table>
-  ${sec('World Wide Webb')}${www}
-  ${sec('Inserts')}${ins}
-  <div style="margin-top:14px;font-size:12px;font-weight:700">${EPI_DISCLAIMER}</div>
+  ${keep(sec('World Wide Webb','John Webb, Executive Producer')+www)}
+  ${ins}
+  ${keep(`<div style="padding-top:14px;font-size:12px;font-weight:700">${EPI_DISCLAIMER}</div>
   <div style="margin-top:14px;padding-top:10px;border-top:1px solid #d0d8e8;font-size:11.5px;line-height:1.8">${foot.join('<br>')}</div>
-  <div style="margin-top:14px;text-align:center;font-size:9px;color:#aaa;border-top:1px solid #ddd;padding-top:6px">Carte Blanche Season ${currentSeason} · Episode ${epStr} · Exported ${exported}</div>
+  <div style="margin-top:14px;text-align:center;font-size:9px;color:#aaa;border-top:1px solid #ddd;padding-top:6px">Carte Blanche Season ${currentSeason} · Episode ${epStr} · Exported ${exported}</div>`)}
   </body></html>`;
   const win=window.open('','_blank');
   if(!win){alert('Popup blocked — please allow popups for this site.');return;}
@@ -14747,13 +14756,13 @@ document.addEventListener('click',function epInfoClick(e){
     epiSet(k,d);epInfoDirty.add(k);saveEpInfo(k);render();
   }else if(cadd){
     const k=cadd.dataset.epiCadd,d=epInfoOf(k),id=epiNewId('c');
-    d.channel.inserts=[...d.channel.inserts,{id,story:'',theme:'',info:''}];
+    d.channel.inserts=[...d.channel.inserts,{id,story:'',theme:'',producer:'',presenter:'',info:''}];
     epiSet(k,d);epInfoDirty.add(k);saveEpInfo(k);render();
     setTimeout(()=>document.querySelector(`.epi-f[data-key="${k}|c|${id}|story"]`)?.focus(),0);
   }else if(cdel){
     const k=cdel.dataset.epiCdel,d=epInfoOf(k),it=d.channel.inserts.find(x=>x.id===cdel.dataset.id);
     if(!it)return;
-    if(!confirm(`Delete "${it.story||'this insert'}" from the EP ${k} channel lineup?`))return;
+    if(!confirm(`Delete "${it.story||'this story'}" from the EP ${k} channel lineup?`))return;
     d.channel.inserts=d.channel.inserts.filter(x=>x.id!==cdel.dataset.id);
     epiSet(k,d);epInfoDirty.add(k);saveEpInfo(k);render();
   }else if(th){
