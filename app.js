@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.469';
+const BUILD_VERSION='3.10.470';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -889,7 +889,7 @@ const EPG_MAX=130;
 const EPI_LINKS_DOC='footer_links';
 const EPI_DISCLAIMER='Carte Blanche lineups are subject to change.';
 const EPI_THEMES=['REPORTAGE','INVESTIGATION','WEIRD AND WONDERFUL'];
-const EPI_LINK_KEYS=[['dstv','DStv Stream','https://stream.dstv.com'],['website','www.carteblanche.co.za','https://www.carteblanche.co.za'],['x','X',''],['facebook','Facebook',''],['tiktok','TikTok',''],['bluesky','BlueSky',''],['instagram','Instagram',''],['youtube','YouTube','']];
+const EPI_LINK_KEYS=[['dstv','DStv Stream','https://stream.dstv.com'],['website','www.carteblanche.co.za','https://www.carteblanche.co.za'],['x','X','https://x.com/carteblanchetv'],['facebook','Facebook',''],['tiktok','TikTok',''],['bluesky','BlueSky',''],['instagram','Instagram',''],['youtube','YouTube','']];
 let epiOpen=new Set(),epiJump=true,epiLinksOpen=false;
 function epInfoCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
 function epInfoOf(ep){const d=epInfoData[String(ep)]||{};const c=d.channel||{};
