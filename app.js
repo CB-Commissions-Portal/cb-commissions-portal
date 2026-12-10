@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.475';
+const BUILD_VERSION='3.10.476';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3283,7 +3283,7 @@ function exportEpChannelPDF(ep){
   const ppl=it=>[['Producer',it.producer],['Presenter',it.presenter]].filter(x=>String(x[1]||'').trim()).map(([l,v])=>`<span style="color:#555;font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.4px">${l}:</span> ${esc(v)}`).join('<span style="color:#bbb;margin:0 10px">|</span>');
   const ins=c.inserts.length?c.inserts.map((it,i)=>keep(`${i===0?sec('Stories'):''}<table style="border:1px solid #d0d8e8;${i===0?'border-top:none':'margin-top:-1px'}">
       <tr style="background:#eef3fa"><td style="${tdS};font-size:13px;font-weight:800;color:#1a3a6a">${i+1}. ${esc(it.story||'Untitled story')}</td>
-        <td style="${tdS};width:34%;text-align:right;font-size:11px;font-weight:800;color:#555;letter-spacing:.5px;text-transform:uppercase">${it.theme?'Theme: '+esc(it.theme):''}</td></tr>
+        <td style="${tdS};width:34%;text-align:right;font-size:11px;font-weight:800;color:#555;letter-spacing:.5px;text-transform:uppercase">${esc(it.theme||'')}</td></tr>
       ${ppl(it)?`<tr><td colspan="2" style="${tdS};font-size:12px">${ppl(it)}</td></tr>`:''}
       <tr><td colspan="2" style="${tdS};font-size:12px;line-height:1.55;white-space:pre-wrap;border-bottom:none">${esc(it.info||'—')}</td></tr></table>`)).join('')
     :keep(`${sec('Stories')}<table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};color:#888;font-style:italic">No stories.</td></tr></table>`);
@@ -3301,7 +3301,7 @@ function exportEpChannelPDF(ep){
       <td style="width:80px;padding-bottom:10px"><img src="${BAKED_CAP_LOGO}" style="height:36px;width:auto;max-width:76px;display:block"></td>
     </tr>
   </table>
-  ${keep(sec('World Wide Webb','John Webb, Executive Producer')+www)}
+  ${keep(sec('World Wide Webb','- John Webb, Executive Producer')+www)}
   ${ins}
   ${keep(`<div style="padding-top:14px;font-size:12px;font-weight:700">${EPI_DISCLAIMER}</div>
   <div style="margin-top:14px;padding-top:10px;border-top:1px solid #d0d8e8;font-size:11.5px;line-height:1.8">${foot.join('<br>')}</div>
