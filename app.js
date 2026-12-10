@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.479';
+const BUILD_VERSION='3.10.480';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -486,6 +486,20 @@ function rosGetScriptTurns(script){
 // Logs a WYSIWYG TESTING content edit — Super Admin-only "who edited what" visibility (item's
 // own wysEditLog, capped at 20, newest last). `note` is only ever populated for Director script
 // edits (the one field with a mandatory-explanation rule); every other edit logs with no note.
+function rosAfCanEdit(){const r=getEffectiveRole();return['admin','deputyadmin','editorial'].includes(r)&&(!rosData[String(rosCurrentEp)]?.rosLocked||r==='admin');}
+// WYSIWYG: click the UPS / VO button in the Sound column (v3.10.480)
+document.addEventListener('click',function rosWysAudioFlag(e){
+  const b=e.target.closest('[data-wys-af]');
+  if(!b||tab!=='ros'||!rosWysActive||!rosAfCanEdit())return;
+  e.preventDefault();e.stopPropagation();
+  const epNum=rosCurrentEp,items=(rosData[String(epNum)]?.items)||[],it=items[Number(b.dataset.wysAfIdx)];
+  if(!it||!['coldstart','upnext'].includes(it.type))return;
+  const f=b.dataset.wysAf;if(f!=='upsound'&&f!=='voiceOver')return;
+  it[f]=!it[f];rosLogWysEdit(it,f==='upsound'?'Upsound':'Voice Over');
+  rosData[String(epNum)].items=items;
+  saveROS(Number(epNum),{items,epNum:Number(epNum)}).then(ok=>{if(ok)showToast('Saved');});
+  render();
+},true);
 function rosLogWysEdit(item,fieldLabel,note=''){
   if(!Array.isArray(item.wysEditLog))item.wysEditLog=[];
   item.wysEditLog.push({
@@ -9136,7 +9150,18 @@ function rosWysBuildRow(item,i,epNum){
   // there's only ever one action here so no per-value data-wys-part targeting is needed.
   const _snd=rosResolveSound(item);
   const _sndLines=[_snd.clipJockey,_snd.grams].filter(Boolean);
-  const _sndHtml=`<div class="wys-block" data-wys-part="sound">${_sndLines.length?_sndLines.map((v,vi)=>(vi>0?_p('&nbsp;','font-weight:bold'):'')+_p(escHtml(v),'font-weight:bold')).join(''):_p('&nbsp;','font-weight:bold')}</div>`;
+  // v3.10.480: UPS / VO buttons on Cold Start + Up Next rows (screen only, never exported).
+  // Same flags as the right-click Audio Options; VO makes a Cold Start's script blue.
+  let _afHtml='';
+  if(['coldstart','upnext'].includes(item.type)){
+    const _afCan=rosAfCanEdit();
+    const _af=(flag,t,tip)=>{const on=!!item[flag];
+      if(!_afCan&&!on)return'';
+      return`<span ${_afCan?`data-wys-af="${flag}" data-wys-af-idx="${i}" role="button"`:''} title="${tip}${_afCan?(on?' — click to switch off':' — click to switch on'):''}" style="display:inline-block;font-family:Arial,sans-serif;font-size:11px;font-weight:800;letter-spacing:.5px;padding:2px 8px;border-radius:4px;margin:0 4px 4px 0;${_afCan?'cursor:pointer;':''}${on?'background:#7c3aed;color:#fff;border:1px solid #7c3aed':'background:#fff;color:#9ca3af;border:1px dashed #c4b5fd'}">${on?'✓ ':''}${t}</span>`;};
+    const _b=_af('upsound','UPS','UPSOUND')+_af('voiceOver','VO','VOICE OVER'+(item.type==='coldstart'?' (script shows in blue)':''));
+    if(_b)_afHtml=`<div class="no-print" style="margin-top:6px;line-height:1">${_b}</div>`;
+  }
+  const _sndHtml=`<div class="wys-block" data-wys-part="sound">${_sndLines.length?_sndLines.map((v,vi)=>(vi>0?_p('&nbsp;','font-weight:bold'):'')+_p(escHtml(v),'font-weight:bold')).join(''):_p('&nbsp;','font-weight:bold')}</div>${_afHtml}`;
 
   // Column 4: Description — label/content pulled from the landing page + Script Block. Same
   // .wys-block hover treatment as Sound/Production; the whole cell shares one right-click menu
