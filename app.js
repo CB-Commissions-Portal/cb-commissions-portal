@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.478';
+const BUILD_VERSION='3.10.479';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -903,9 +903,26 @@ async function saveEpInfo(ep){
   const data=k===EPI_LINKS_DOC?{links:epiLinks(),updatedAt:serverTimestamp(),updatedBy:by}
     :(d=>({epg:d.epg,synopsis:d.synopsis,channel:d.channel,updatedAt:serverTimestamp(),updatedBy:by}))(epInfoOf(k));
   setSyncDot('saving');
-  try{await setDoc(doc(db,'episode_info',k),data);epInfoDirty.delete(k);setSyncDot('live');}
-  catch(e){setSyncDot('offline');showToast('Episode Information save failed: '+e.message,true);}
+  try{await setDoc(doc(db,'episode_info',k),data);epInfoDirty.delete(k);setSyncDot('live');return true;}
+  catch(e){setSyncDot('offline');showToast('Episode Information save failed: '+e.message,true);return false;}
 }
+// Save button (v3.10.479): saves straight away, even though typing also saves by itself
+async function epiSaveNow(keys,btn){
+  const ks=[...new Set(keys.map(String))];
+  ks.forEach(k=>clearTimeout(window['_epiSave_'+k]));
+  const old=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.innerHTML='Saving…';}
+  const res=await Promise.all(ks.map(k=>saveEpInfo(k)));
+  if(btn){btn.disabled=false;btn.innerHTML=old;}
+  if(res.every(Boolean)){const one=ks.length===1?(ks[0]===EPI_LINKS_DOC?'Footer links':'EP '+ks[0]):ks.length+' items';showToast('✓ '+one+' saved');if(!document.activeElement?.classList?.contains('epi-f'))render();}
+}
+function epiSavedLine(k){
+  const d=epInfoData[String(k)]||{};const t=d.updatedAt&&typeof d.updatedAt.toDate==='function'?d.updatedAt.toDate():null;
+  if(!t)return epInfoDirty.has(String(k))?'<span style="font-size:12px;color:#b45309">Not saved yet</span>':'';
+  const today=t.toDateString()===new Date().toDateString();
+  const when=(today?'today':t.toLocaleDateString('en-ZA',{day:'2-digit',month:'short'}))+' '+t.toLocaleTimeString('en-ZA',{hour:'2-digit',minute:'2-digit'});
+  return`<span style="font-size:12px;color:#6b7280">Last saved ${when}${d.updatedBy?' by '+esc(d.updatedBy):''}</span>`;
+}
+function epiSaveBtn(k){return epInfoCanEdit()?`${epiSavedLine(k)}<button class="btn primary" data-epi-save="${esc(String(k))}" style="font-size:14px;padding:6px 16px">💾 Save</button>`:'';}
 function saveEpInfoSoon(ep){
   const k=String(ep);epInfoDirty.add(k);
   clearTimeout(window['_epiSave_'+k]);window['_epiSave_'+k]=setTimeout(()=>saveEpInfo(k),800);
@@ -3108,6 +3125,7 @@ function exportPresenterPDF(btn){
 const EPI_BOX='width:100%;box-sizing:border-box;background:#fff;border:1px solid #d1dae8;border-radius:6px;padding:8px 11px;font-size:15px;color:#111827;font-family:var(--font-main)';
 const EPI_LAB='font-size:11px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;margin:0 0 3px;display:block';
 function epiPanel(title,btn,body){
+  btn=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${btn}</div>`;
   return`<div style="background:#fff;border:1px solid #d1dae8;border-radius:10px;padding:16px 18px;margin-top:14px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid #e8edf5">
       <span style="font-size:16px;font-weight:900;color:#111827;letter-spacing:.5px">${title}</span>${btn}
@@ -3135,7 +3153,7 @@ function epiEpgSynopsisHtml(k,d,can,P){
       ?`<textarea class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="synopsis" data-key="${k}|${esc(st.id)}|synopsis" rows="4" placeholder="Insert synopsis…" style="${EPI_BOX};resize:vertical">${esc(st.synopsis||'')}</textarea>`
       :`<div style="font-size:15px;color:#111827;white-space:pre-wrap">${esc(st.synopsis||'—')}</div>`}</div>
   </div>`).join('');
-  return epiPanel('EPG &amp; EPISODE SYNOPSIS',`<button class="btn" data-epi-pdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export EPG &amp; Synopsis (PDF)</button>`,
+  return epiPanel('EPG &amp; EPISODE SYNOPSIS',`${epiSaveBtn(k)}<button class="btn" data-epi-pdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export EPG &amp; Synopsis (PDF)</button>`,
     `${epiHead('EPG Information',P)}<div style="margin-top:6px">${epg}</div>
     <div style="margin-top:16px">${epiHead('Episode Synopsis',P)}</div>
     ${stories||`<div style="font-size:14px;color:#9ca3af;font-style:italic;margin-top:6px">No stories in the synopsis yet.</div>`}
@@ -3176,7 +3194,7 @@ function epiChannelHtml(k,d,can,P){
   </div>`).join('');
   const L=epiLinks();
   const foot=epiFooterLinesHtml(L,(u,t)=>u?`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:#0066CC;font-weight:700">${t}</a>`:`<strong>${t}</strong>`);
-  return epiPanel('INTERNAL CHANNEL LINEUP',`<button class="btn" data-epi-cpdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export Internal Channel Lineup (PDF)</button>`,
+  return epiPanel('INTERNAL CHANNEL LINEUP',`${epiSaveBtn(k)}<button class="btn" data-epi-cpdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export Internal Channel Lineup (PDF)</button>`,
     `<div style="font-size:13px;color:#6b7280;margin:-4px 0 12px">Sent to the channel on a Tuesday — it may still change before the show goes to air.</div>
     ${epiHead('World Wide Webb',P)}<div style="margin-top:6px">${www}</div>
     <div style="margin-top:16px">${epiHead('Stories',P)}</div>
@@ -3199,7 +3217,7 @@ function epiLinksBoxHtml(can){
       <span style="font-size:14px;font-weight:800;color:#111827;letter-spacing:.4px">EXPORT FOOTER LINKS</span>
       <span style="font-size:13px;color:${missing.length?'#b45309':'#16a34a'}">${missing.length?'⚠ No link yet for: '+missing.join(', '):'✓ All links set'}</span>
     </div>
-    ${epiLinksOpen?`<div style="padding:4px 16px 14px;border-top:1px solid #e8edf5">${rows}</div>`:''}
+    ${epiLinksOpen?`<div style="padding:4px 16px 14px;border-top:1px solid #e8edf5">${rows}${can?`<div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px">${epiSaveBtn(EPI_LINKS_DOC)}</div>`:''}</div>`:''}
   </div>`;
 }
 function epiAfterRender(){if(!epiJump||tab!=='epinfo')return;const w=document.querySelector('.ep-wrap'),t=w&&w.querySelector('[data-epi-next="1"]');if(w){epiJump=false;if(t)w.scrollTop+=t.getBoundingClientRect().top-w.getBoundingClientRect().top-80;}}
@@ -3219,6 +3237,7 @@ function renderEpisodeInfo(epNums){
   return`<div class="ep-wrap">
   ${epTitleBar(`EPISODE INFORMATION · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">EPG · Episode Synopsis · Internal Channel Lineup · click an episode to open it</span>
     <a href="episode-information-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
+    ${can?`<button class="btn primary" id="epi-save-all" style="font-size:15px;padding:8px 16px" title="Save every open episode and the footer links">💾 Save All</button>`:''}
     <button class="btn" id="epi-expand-all" style="font-size:15px;padding:8px 16px">${epiOpen.size&&epiOpen.size>=epNums.length?'Collapse All':'Expand All'}</button>`)}
   <div style="padding:16px 24px">${can?'':`<div class="info-box" style="margin-bottom:14px">Read only — Editorial, Super Admin and Deputy Admin fill this in. Anyone can export.</div>`}
     ${epiLinksBoxHtml(can)}
@@ -14740,6 +14759,10 @@ document.addEventListener('click',function epInfoClick(e){
   const pdf=q('[data-epi-pdf]'),cpdf=q('[data-epi-cpdf]');
   if(pdf){exportEpInfoPDF(pdf.dataset.epiPdf);return;}
   if(cpdf){exportEpChannelPDF(cpdf.dataset.epiCpdf);return;}
+  const sv=q('[data-epi-save]');
+  if(sv&&epInfoCanEdit()){epiSaveNow([sv.dataset.epiSave],sv);return;}
+  const sa=q('#epi-save-all');
+  if(sa&&epInfoCanEdit()){epiSaveNow([...epiOpen,...epInfoDirty,EPI_LINKS_DOC],sa);return;}
   if(q('#epi-expand-all')){const all=getEpNums().map(String);if(epiOpen.size>=all.length)epiOpen.clear();else all.forEach(x=>epiOpen.add(x));render();return;}
   if(q('[data-epi-links-toggle]')){epiLinksOpen=!epiLinksOpen;render();return;}
   const tg=q('[data-epi-toggle]');
