@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.476';
+const BUILD_VERSION='3.10.477';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3216,6 +3216,7 @@ function renderEpisodeInfo(epNums){
   }).join('');
   return`<div class="ep-wrap">
   ${epTitleBar(`EPISODE INFORMATION · Season ${currentSeason}`,`<span style="font-size:13px;color:#9ca3af">EPG · Episode Synopsis · Internal Channel Lineup · click an episode to open it</span>
+    <a href="episode-information-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
     <button class="btn" id="epi-expand-all" style="font-size:15px;padding:8px 16px">${epiOpen.size&&epiOpen.size>=epNums.length?'Collapse All':'Expand All'}</button>`)}
   <div style="padding:16px 24px">${can?'':`<div class="info-box" style="margin-bottom:14px">Read only — Editorial, Super Admin and Deputy Admin fill this in. Anyone can export.</div>`}
     ${epiLinksBoxHtml(can)}
