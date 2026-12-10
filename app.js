@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.477';
+const BUILD_VERSION='3.10.478';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -885,7 +885,9 @@ function subscribeCallSheets(){
 // channel:{www:'', inserts:[{id,story,theme,info}]}}. Footer links for the Internal Channel Lineup
 // export live in episode_info/footer_links. Typed by Editorial, Super Admin and Deputy Admin;
 // nothing is pulled from the Line-Up.
-const EPG_MAX=130;
+const EPG_MAX=0; // 0 = no limit (v3.10.478, user's call for now — was 130; set back to 130 to restore the cap)
+function epgCount(n){return EPG_MAX?n+' / '+EPG_MAX:n+' characters';}
+function epgOver(n){return!!EPG_MAX&&n>=EPG_MAX;}
 const EPI_LINKS_DOC='footer_links';
 const EPI_DISCLAIMER='Carte Blanche lineups are subject to change.';
 const EPI_THEMES=['REPORTAGE','INVESTIGATION','WEIRD AND WONDERFUL'];
@@ -3115,8 +3117,8 @@ function epiHead(t,P){return`<div style="font-size:12px;font-weight:800;letter-s
 function epiEpgSynopsisHtml(k,d,can,P){
   const n=d.epg.length;
   const epg=can
-    ?`<textarea class="epi-f epi-epg" data-ep="${k}" data-key="${k}|epg" maxlength="${EPG_MAX}" rows="2" placeholder="Type the EPG information (max ${EPG_MAX} characters)…" style="${EPI_BOX};resize:vertical">${esc(d.epg)}</textarea>
-      <div id="epi-cnt-${k}" style="font-size:12px;font-weight:700;text-align:right;margin-top:3px;color:${n>=EPG_MAX?'#b91c1c':'#9ca3af'}">${n} / ${EPG_MAX}</div>`
+    ?`<textarea class="epi-f epi-epg" data-ep="${k}" data-key="${k}|epg" ${EPG_MAX?`maxlength="${EPG_MAX}" `:''}rows="2" placeholder="Type the EPG information${EPG_MAX?` (max ${EPG_MAX} characters)`:''}…" style="${EPI_BOX};resize:vertical">${esc(d.epg)}</textarea>
+      <div id="epi-cnt-${k}" style="font-size:12px;font-weight:700;text-align:right;margin-top:3px;color:${epgOver(n)?'#b91c1c':'#9ca3af'}">${epgCount(n)}</div>`
     :`<div style="font-size:15px;color:${d.epg?'#111827':'#9ca3af'};white-space:pre-wrap">${d.epg?esc(d.epg):'No EPG information yet.'}</div>`;
   const fld=(st,f,label,ph)=>`<div style="min-width:0"><span style="${EPI_LAB}">${label}</span>${can
     ?`<input class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="${f}" data-key="${k}|${esc(st.id)}|${f}" value="${esc(st[f]||'')}" placeholder="${ph}" style="${EPI_BOX}">`
@@ -3207,7 +3209,7 @@ function renderEpisodeInfo(epNums){
   const cards=epNums.map(ep=>{
     const k=String(ep),d=epInfoOf(k),P=epPal(ep),open=epiOpen.has(k);
     const st=(ok,t)=>`<span style="font-weight:700;color:${ok?'#16a34a':'#9ca3af'}">${ok?'✓':'○'} ${t}</span>`;
-    const line2=[st(d.epg,`EPG ${d.epg.length}/${EPG_MAX}`),st(d.synopsis.length,`Synopsis · ${d.synopsis.length} ${d.synopsis.length===1?'story':'stories'}`),
+    const line2=[st(d.epg,`EPG · ${EPG_MAX?d.epg.length+'/'+EPG_MAX:d.epg.length+' characters'}`),st(d.synopsis.length,`Synopsis · ${d.synopsis.length} ${d.synopsis.length===1?'story':'stories'}`),
       st(d.channel.www||d.channel.inserts.length,`Channel Lineup · ${d.channel.inserts.length} ${d.channel.inserts.length===1?'story':'stories'}`)].join(`<span style="color:${P.border}">|</span>`);
     return`<div style="${epCardStyle(ep)}"${epNextToAir()===Number(ep)?' data-epi-next="1"':''}>
       ${epHeadHtml(ep,{attrs:`data-epi-toggle="${k}"`,open,line2})}
@@ -3256,7 +3258,7 @@ function exportEpInfoPDF(ep){
   <table style="border:1px solid #d0d8e8;border-top:none">${info}</table>
   ${sec('EPG Information')}
   <table style="border:1px solid #d0d8e8;border-top:none"><tr><td style="${tdS};font-size:13px;line-height:1.5;white-space:pre-wrap">${d.epg?esc(d.epg):'<span style="color:#888;font-style:italic">No EPG information.</span>'}</td></tr>
-  <tr><td style="${tdS};font-size:10px;color:#888;text-align:right;border-bottom:none">${d.epg.length} / ${EPG_MAX} characters</td></tr></table>
+  <tr><td style="${tdS};font-size:10px;color:#888;text-align:right;border-bottom:none">${EPG_MAX?d.epg.length+' / '+EPG_MAX:d.epg.length} characters</td></tr></table>
   ${sec('Episode Synopsis')}
   ${stories}
   <div style="margin-top:14px;text-align:center;font-size:9px;color:#aaa;border-top:1px solid #ddd;padding-top:6px">CONFIDENTIAL · Combined Artists Productions · Carte Blanche Season ${currentSeason} · Episode ${epStr} · Exported ${exported}</div>
@@ -14711,9 +14713,9 @@ document.addEventListener('input',function epInfoInput(e){
   }
   const d=epInfoOf(k);
   if(el.classList.contains('epi-epg')){
-    if(el.value.length>EPG_MAX)el.value=el.value.slice(0,EPG_MAX);
+    if(EPG_MAX&&el.value.length>EPG_MAX)el.value=el.value.slice(0,EPG_MAX);
     d.epg=el.value;
-    const c=document.getElementById('epi-cnt-'+k);if(c){c.textContent=el.value.length+' / '+EPG_MAX;c.style.color=el.value.length>=EPG_MAX?'#b91c1c':'#9ca3af';}
+    const c=document.getElementById('epi-cnt-'+k);if(c){c.textContent=epgCount(el.value.length);c.style.color=epgOver(el.value.length)?'#b91c1c':'#9ca3af';}
   }else if(el.classList.contains('epi-www')){
     d.channel.www=el.value;
   }else if(el.classList.contains('epi-ci')){
