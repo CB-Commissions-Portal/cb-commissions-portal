@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.480';
+const BUILD_VERSION='3.10.481';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -906,7 +906,7 @@ const EPI_LINKS_DOC='footer_links';
 const EPI_DISCLAIMER='Carte Blanche lineups are subject to change.';
 const EPI_THEMES=['REPORTAGE','INVESTIGATION','WEIRD AND WONDERFUL'];
 const EPI_LINK_KEYS=[['dstv','DStv Stream','https://stream.dstv.com'],['website','www.carteblanche.co.za','https://www.carteblanche.co.za'],['x','X','https://x.com/carteblanchetv'],['facebook','Facebook','https://www.facebook.com/carteblanchetv/'],['tiktok','TikTok','https://www.tiktok.com/@carteblanchetv101'],['bluesky','BlueSky','https://bsky.app/profile/carteblanche.co.za'],['instagram','Instagram','https://www.instagram.com/carteblanchetv/'],['youtube','YouTube','https://www.youtube.com/CarteBlancheTV']];
-let epiOpen=new Set(),epiJump=true,epiLinksOpen=false;
+let epiOpen=new Set(),epiJump=true,epiLinksOpen=false,epiSecOpen=new Set(); // epiSecOpen: '<ep>|epg' / '<ep>|ch' — sections start collapsed (v3.10.481)
 function epInfoCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
 function epInfoOf(ep){const d=epInfoData[String(ep)]||{};const c=d.channel||{};
   return{epg:d.epg||'',synopsis:Array.isArray(d.synopsis)?d.synopsis:[],channel:{www:c.www||'',inserts:Array.isArray(c.inserts)?c.inserts:[]}};}
@@ -3138,12 +3138,14 @@ function exportPresenterPDF(btn){
 // ── EPISODE INFORMATION tab (v3.10.468) — under Line-Ups in the sidebar ──
 const EPI_BOX='width:100%;box-sizing:border-box;background:#fff;border:1px solid #d1dae8;border-radius:6px;padding:8px 11px;font-size:15px;color:#111827;font-family:var(--font-main)';
 const EPI_LAB='font-size:11px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.4px;margin:0 0 3px;display:block';
-function epiPanel(title,btn,body){
+function epiPanel(title,btn,body,sec){
+  // sec = '<ep>|epg' or '<ep>|ch'. Collapsed by default — click the heading to open (v3.10.481).
+  const open=epiSecOpen.has(sec);
   btn=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${btn}</div>`;
-  return`<div style="background:#fff;border:1px solid #d1dae8;border-radius:10px;padding:16px 18px;margin-top:14px">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid #e8edf5">
-      <span style="font-size:16px;font-weight:900;color:#111827;letter-spacing:.5px">${title}</span>${btn}
-    </div>${body}</div>`;
+  return`<div style="background:#fff;border:1px solid #d1dae8;border-radius:10px;padding:${open?'16px 18px':'12px 18px'};margin-top:14px">
+    <div data-epi-sec="${esc(sec)}" title="${open?'Click to close':'Click to open'}" style="cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;${open?'margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid #e8edf5':''}">
+      <span style="font-size:16px;font-weight:900;color:#111827;letter-spacing:.5px"><span style="color:#6b7280;display:inline-block;width:20px">${open?'▼':'▶'}</span>${title}${open?'':'<span style="font-size:13px;font-weight:400;color:#9ca3af;letter-spacing:0;margin-left:10px">click to open</span>'}</span>${btn}
+    </div>${open?body:''}</div>`;
 }
 function epiHead(t,P){return`<div style="font-size:12px;font-weight:800;letter-spacing:.8px;color:${P.label};text-transform:uppercase">${t}</div>`;}
 function epiEpgSynopsisHtml(k,d,can,P){
@@ -3167,11 +3169,11 @@ function epiEpgSynopsisHtml(k,d,can,P){
       ?`<textarea class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="synopsis" data-key="${k}|${esc(st.id)}|synopsis" rows="4" placeholder="Insert synopsis…" style="${EPI_BOX};resize:vertical">${esc(st.synopsis||'')}</textarea>`
       :`<div style="font-size:15px;color:#111827;white-space:pre-wrap">${esc(st.synopsis||'—')}</div>`}</div>
   </div>`).join('');
-  return epiPanel('EPG &amp; EPISODE SYNOPSIS',`${epiSaveBtn(k)}<button class="btn" data-epi-pdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export EPG &amp; Synopsis (PDF)</button>`,
+  return epiPanel('EPG &amp; EPISODE SYNOPSIS',`${epiSecOpen.has(k+'|epg')?epiSaveBtn(k):''}<button class="btn" data-epi-pdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export EPG &amp; Synopsis (PDF)</button>`,
     `${epiHead('EPG Information',P)}<div style="margin-top:6px">${epg}</div>
     <div style="margin-top:16px">${epiHead('Episode Synopsis',P)}</div>
     ${stories||`<div style="font-size:14px;color:#9ca3af;font-style:italic;margin-top:6px">No stories in the synopsis yet.</div>`}
-    ${can?`<button class="btn" data-epi-add="${k}" style="margin-top:12px;font-size:14px;padding:6px 14px;background:#fff">+ Add story</button>`:''}`);
+    ${can?`<button class="btn" data-epi-add="${k}" style="margin-top:12px;font-size:14px;padding:6px 14px;background:#fff">+ Add story</button>`:''}`,k+'|epg');
 }
 function epiFooterLinesHtml(L,a){
   // a(url,text) → link html. Same three lines on screen and in the PDF.
@@ -3208,7 +3210,7 @@ function epiChannelHtml(k,d,can,P){
   </div>`).join('');
   const L=epiLinks();
   const foot=epiFooterLinesHtml(L,(u,t)=>u?`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:#0066CC;font-weight:700">${t}</a>`:`<strong>${t}</strong>`);
-  return epiPanel('INTERNAL CHANNEL LINEUP',`${epiSaveBtn(k)}<button class="btn" data-epi-cpdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export Internal Channel Lineup (PDF)</button>`,
+  return epiPanel('INTERNAL CHANNEL LINEUP',`${epiSecOpen.has(k+'|ch')?epiSaveBtn(k):''}<button class="btn" data-epi-cpdf="${k}" style="font-size:14px;padding:6px 14px;border-color:#16a34a;color:#16a34a;background:#fff">⬇ Export Internal Channel Lineup (PDF)</button>`,
     `<div style="font-size:13px;color:#6b7280;margin:-4px 0 12px">Sent to the channel on a Tuesday — it may still change before the show goes to air.</div>
     ${epiHead('World Wide Webb',P)}<div style="margin-top:6px">${www}</div>
     <div style="margin-top:16px">${epiHead('Stories',P)}</div>
@@ -3217,7 +3219,7 @@ function epiChannelHtml(k,d,can,P){
     <div style="margin-top:16px">${epiHead('Disclaimer',P)}</div>
     <div style="margin-top:6px;font-size:15px;color:#111827;font-weight:700">${EPI_DISCLAIMER} <span style="font-size:12px;color:#9ca3af;font-weight:400">(on every episode)</span></div>
     <div style="margin-top:14px;padding:10px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:6px;font-size:14px;color:#374151;line-height:1.7">${foot.join('<br>')}
-      <div style="font-size:12px;color:#9ca3af;margin-top:4px">Bottom of the export · links are set in <em>Export footer links</em> at the top of this page</div></div>`);
+      <div style="font-size:12px;color:#9ca3af;margin-top:4px">Bottom of the export · links are set in <em>Export footer links</em> at the top of this page</div></div>`,k+'|ch');
 }
 function epiLinksBoxHtml(can){
   const L=epiLinks(),missing=EPI_LINK_KEYS.filter(([k])=>!L[k]).map(([,t])=>t);
@@ -14790,6 +14792,8 @@ document.addEventListener('click',function epInfoClick(e){
   if(sa&&epInfoCanEdit()){epiSaveNow([...epiOpen,...epInfoDirty,EPI_LINKS_DOC],sa);return;}
   if(q('#epi-expand-all')){const all=getEpNums().map(String);if(epiOpen.size>=all.length)epiOpen.clear();else all.forEach(x=>epiOpen.add(x));render();return;}
   if(q('[data-epi-links-toggle]')){epiLinksOpen=!epiLinksOpen;render();return;}
+  const sec=q('[data-epi-sec]');
+  if(sec&&!q('button,input,textarea,select,a')){const s=sec.dataset.epiSec;if(epiSecOpen.has(s))epiSecOpen.delete(s);else epiSecOpen.add(s);render();return;}
   const tg=q('[data-epi-toggle]');
   if(tg&&!q('button,input,textarea,select,a')){const k=tg.dataset.epiToggle;if(epiOpen.has(k))epiOpen.delete(k);else epiOpen.add(k);render();return;}
   if(!epInfoCanEdit())return;
