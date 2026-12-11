@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.481';
+const BUILD_VERSION='3.10.482';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -8387,6 +8387,8 @@ function rosParaTagMode(it){
 }
 // Label text for a paragraph tag: "CS_5_FIRE" / "FIRE"
 // v3.10.451: a paragraph labelled with a story that is no longer in this episode's Line-Up
+// Stories the row's paragraphs are labelled with in WYSIWYG (unique, in order) — v3.10.482
+function rosParaTagComms(it){const o=[];(Array.isArray(it?.paraTags)?it.paraTags:[]).forEach(t=>{if(t&&t.commNum&&!o.includes(String(t.commNum)))o.push(String(t.commNum));});return o;}
 function rosParaTagGone(ep,tag){return !!(tag&&tag.commNum&&!getLineupOrder(ep).includes(String(tag.commNum)));}
 function rosParaTagStoryName(tag){const c=tag?.commNum?comms.find(x=>String(x.commNum)===String(tag.commNum)):null;return c?.storyName||String(tag?.commNum||'');}
 function rosParaTagText(it,tag){
@@ -8527,6 +8529,8 @@ function rosRowProblemBase(items,i,ep){
   const inLineup=cn&&getLineupOrder(ep).includes(String(cn));
   if(it.key==='live_link_ins')return cn?(inLineup?'':'The insert below is not in this episode\'s Line-Up'):'No insert below this link';
   if(!rosIsStoryRow(it))return'';
+  // paragraphs labelled in WYSIWYG count as choosing the story (v3.10.482)
+  if(ROS_STORY_FLAG_KEYS.has(it.key)&&!cn&&!it.noStory&&rosParaTagComms(it).length)return'';
   if(ROS_STORY_FLAG_KEYS.has(it.key)&&!cn&&!it.noStory)return'Choose the story this is about — or "Not about a story"';
   if(!cn&&!it.noStory)return'Choose a story';
   if(cn&&!rosFindComm(cn))return'This story no longer exists';
@@ -8661,13 +8665,15 @@ function renderRunOfShow(){
           :opts.map(c=>`<option value="${esc(String(c.commNum))}" ${String(c.commNum)===String(cnNow||'')?'selected':''}>${esc(commSlug(c))} — ${esc(c.storyName||'')}${commParts(c)?' · 2 PARTS':''}</option>`).join('');
         const orphan=cnNow&&!opts.some(c=>String(c.commNum)===String(cnNow))?`<option value="${esc(String(cnNow))}" selected>${esc(cNow?.storyName||String(cnNow))} (not in Line-Up)</option>`:'';
         const flagKey=ROS_STORY_FLAG_KEYS.has(item.key);
+        const tagCns=flagKey&&!cnNow&&!item.noStory?rosParaTagComms(item):[];
+        const tagHtml=tagCns.length?`<div style="margin-top:5px;font-size:13px;font-weight:700;color:#7c3aed">▸ Labelled per paragraph in WYSIWYG: ${tagCns.map(c=>esc(rosParaTagStoryName({commNum:c}))).join(', ')}</div>`:'';
         v2Content=canEdit&&!isLocked
           ?`<div><select class="ros-story-sel" data-idx="${i}" style="width:100%;font-size:17px;padding:8px 10px;border-radius:6px;background:#fff;color:#111827;border:${problem?'2px solid #dc2626':'1px solid #d1dae8'}">
-              <option value="" ${!cnNow&&!item.noStory?'selected':''}>— Choose story —</option>
+              <option value="" ${!cnNow&&!item.noStory?'selected':''}>${tagCns.length?'— Labelled per paragraph —':'— Choose story —'}</option>
               ${flagKey?`<option value="__none" ${!cnNow&&item.noStory?'selected':''}>Not about a story</option>`:''}
               ${optHtml}${orphan}
-            </select>${cNow&&canPeekComm()?`<div style="margin-top:5px;font-size:13px">${commPeek(cNow,`<span style="color:#0066CC;font-weight:600">📋 Open commission ${esc(String(cNow.commNum||''))}</span>`)}</div>`:''}${problemHtml}</div>`
-          :`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'}">${cNow?commPeek(cNow,esc(cNow.storyName||String(cnNow))):(item.noStory?'Not about a story':'—')}</span>${problemHtml}</div>`;
+            </select>${cNow&&canPeekComm()?`<div style="margin-top:5px;font-size:13px">${commPeek(cNow,`<span style="color:#0066CC;font-weight:600">📋 Open commission ${esc(String(cNow.commNum||''))}</span>`)}</div>`:''}${tagHtml}${problemHtml}</div>`
+          :`<div><span style="font-size:18px;color:${cNow?'#111827':'#9ca3af'}">${cNow?commPeek(cNow,esc(cNow.storyName||String(cnNow))):(item.noStory?'Not about a story':'—')}</span>${tagHtml}${problemHtml}</div>`;
       }
     }
     const contentCell=v2Content!==null?v2Content:item.type!=='fixed'&&item.type!=='break'
