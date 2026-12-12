@@ -460,9 +460,9 @@ input[type="date"]{cursor:pointer}
 .lub-l1{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lub-num{font-family:monospace;font-size:16px;font-weight:900}
 .lub-story{font-size:16px;font-weight:800}
-.lub-acts{margin-left:auto;display:none;gap:6px}
+.lub-acts{position:absolute;top:6px;right:8px;display:none;gap:6px;z-index:3} /* floats over the card — no size change on hover */
 .lub-card:hover .lub-acts{display:inline-flex}
-.lub-act{font-size:12px;font-weight:800;color:#0066CC;background:#fff;border:1px solid #0066CC;border-radius:4px;padding:1px 7px;cursor:pointer;line-height:1.5}
+.lub-act{font-size:12px;font-weight:800;color:#0066CC;background:#fff;border:1px solid #0066CC;border-radius:4px;padding:1px 7px;cursor:pointer;line-height:1.5;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .lub-l2{font-size:14px;margin-top:3px}
 .lub-l3{display:flex;align-items:center;gap:10px;margin-top:4px}
 .lub-dur{font-family:monospace;font-size:18px;font-weight:900;padding-left:8px}

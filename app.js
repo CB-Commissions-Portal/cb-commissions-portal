@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.489';
+const BUILD_VERSION='3.10.490';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11409,7 +11409,7 @@ function renderLuBoard(epNums){
     .sort((a,b)=>Number(a.commNum)-Number(b.commNum));
   const poolEdit=luCanEdit();
   const box=(label,col,arr)=>`<div class="lub-ph" style="background:${col}">${label}<span class="lub-pc">${arr.length}</span></div>${arr.map(c=>luBoardCard(c,null,-1,poolEdit,null)).join('')||'<div class="lub-empty">None</div>'}`;
-  const poolHtml=box('IN PRODUCTION','#2f6fb0',pool.filter(c=>!c.onHold&&!c.deliveredDuration))+box('ON HOLD','#c0601c',pool.filter(c=>c.onHold))+box('DELIVERED','#3f7d20',pool.filter(c=>!c.onHold&&c.deliveredDuration));
+  const poolHtml=box('DELIVERED','#3f7d20',pool.filter(c=>!c.onHold&&c.deliveredDuration))+box('IN PRODUCTION','#2f6fb0',pool.filter(c=>!c.onHold&&!c.deliveredDuration))+box('ON HOLD','#c0601c',pool.filter(c=>c.onHold));
   const col=ep=>{
     const k=String(ep),past=epIsPastDate(ep),deliv=!past&&isEpDelivered(ep),edit=luColEdit(ep);
     const nxt=epPhase(ep)==='next';
