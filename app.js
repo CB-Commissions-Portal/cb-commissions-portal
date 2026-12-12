@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.500';
+const BUILD_VERSION='3.10.501';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3792,7 +3792,7 @@ function ecIsLinkedEp(ep){return /^\d+$/.test(String(ep))&&Number(ep)>=EC_LINK_F
 // story linked to it by Commission #. No link yet → production name, flagged ⚠ in the portal.
 // Crew (DOP, camera assistant, editor, audio final mix — or producer for licensed) from the commission.
 // Only episodes that have not aired yet; aired episodes keep what was saved.
-const EC_STORY_DISC=new Set(['DIRECTOR OF PHOTOGRAPHY','CAMERA ASSISTANT','EDITOR','AUDIO FINAL MIX','PRODUCER']);
+const EC_STORY_DISC=new Set(['DIRECTOR OF PHOTOGRAPHY','DIRECTORS OF PHOTOGRAPHY','CAMERA ASSISTANT','CAMERA ASSISTANTS','EDITOR','EDITORS','AUDIO FINAL MIX','PRODUCER','PRODUCERS']);
 function ecStoryAuto(ep){return ecIsLinkedEp(ep)&&!epIsPastDate(ep);}
 function ecMediaName(ep,c){
   const cn=String(c.commNum||'').trim();
@@ -3805,9 +3805,11 @@ function ecStoryBlocks(ep){
     if(i)out.push({type:'empty',auto:true});
     const media=ecMediaName(ep,c);
     out.push({type:'heading',auto:true,text:`“${(media||c.storyName||'').toUpperCase()}”`,noMedia:!media,commNum:String(c.commNum||''),prodName:c.storyName||''});
-    const rows=c.isLicensed?[['PRODUCER',c.producer]]
-      :[['DIRECTOR OF PHOTOGRAPHY',c.dop],['CAMERA ASSISTANT',c.ca],['EDITOR',c.editor],['AUDIO FINAL MIX',c.afm]];
-    rows.forEach(([d,v])=>out.push({type:'entry',auto:true,discipline:d,names:[String(v||'').replace(/\s+/g,' ').trim().toUpperCase()],commNum:String(c.commNum||'')}));
+    // two or more names (split on , / & "and" or a new line) → one per line and a plural label (v3.10.501)
+    const split=v=>String(v||'').split(/\s*(?:,|\/|&|\band\b|\n)\s*/i).map(x=>x.replace(/\s+/g,' ').trim().toUpperCase()).filter(Boolean);
+    const rows=c.isLicensed?[['PRODUCER','PRODUCERS',[String(c.producer||'').replace(/\s+/g,' ').trim().toUpperCase()]]]
+      :[['DIRECTOR OF PHOTOGRAPHY','DIRECTORS OF PHOTOGRAPHY',split(c.dop)],['CAMERA ASSISTANT','CAMERA ASSISTANTS',split(c.ca)],['EDITOR','EDITORS',split(c.editor)],['AUDIO FINAL MIX','AUDIO FINAL MIX',split(c.afm)]];
+    rows.forEach(([one,many,names])=>out.push({type:'entry',auto:true,discipline:names.length>1?many:one,names:names.length?names:[''],commNum:String(c.commNum||'')}));
   });
   return out;
 }
