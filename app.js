@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.493';
+const BUILD_VERSION='3.10.494';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11404,7 +11404,7 @@ function luBoardCard(c,ep,idx,edit,fill){
   if(ep&&!isRepeatContent(ep)&&luFinalState(ep)!=='final'&&String(c.broadcastEpisode||'')!==String(ep))
     note=c.broadcastEpisode&&!epIsPastDate(c.broadcastEpisode)?`MOVES FROM EP ${esc(String(c.broadcastEpisode))} WHEN FINALISED`:`JOINS EP ${esc(String(ep))} WHEN FINALISED`;
   return`<div class="lub-card" ${edit?'draggable="true"':''} data-lub-cn="${esc(cn)}" data-lub-from="${ep?esc(String(ep)):'pool'}" data-lub-idx="${idx}" style="background:${bg}">
-    <div class="lub-l1"><span class="lub-num">${esc(cn)}</span><span class="lub-story">${esc(c.storyName||'')}</span>${tags}
+    <div class="lub-l1"><span class="lub-num">${esc(cn)}</span><span class="lub-story" title="${esc(c.storyName||'')}">${esc(c.storyName||'')}${tags?` <span class="lub-tags">${tags}</span>`:''}</span>
       <span class="lub-acts"><span class="comm-peek lub-act" data-comm-id="${esc(String(c.id))}" title="Open EDIT COMMISSION">📋 Open</span>${edit&&ep?`<button class="lu-remove-item lub-act" data-ep="${esc(String(ep))}" data-idx="${idx}" data-commnum="${esc(cn)}" title="Take it out of this episode (it goes back to INSERTS)">✕</button>`:''}</span></div>
     <div class="lub-l2">${people}</div>
     <div class="lub-l3"><span class="lub-dur ${deliv?'lub-dg':'lub-db'}">${dur?decToMmSs(toDecimalMins(dur)):'--:--'}</span><span class="lub-st ${deliv?'lub-dg':'lub-db'}">${deliv?'DELIVERED':'COMMISSIONED'}</span></div>
