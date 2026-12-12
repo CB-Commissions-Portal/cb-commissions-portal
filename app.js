@@ -202,7 +202,7 @@ function epTitleBar(title,right=''){
 // o: {attrs, open (true/false → chevron; undefined → none), line2, right, stopRight, tip}
 function epHeadHtml(ep,o={}){
   const d=resolveDate(Number(ep));const P=epPal(ep);const accent=P.accent;const t=epTypeOf(ep);
-  return`<div ${o.attrs||''} title="${o.tip!==undefined?o.tip:(o.open===undefined?'':(o.open?'Click to collapse':'Click to expand'))}" style="${o.attrs?'cursor:pointer;user-select:none;':''}background:${P.head};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+  return`<div data-ep-head="${ep}" ${o.attrs||''} title="${o.tip!==undefined?o.tip:(o.open===undefined?'':(o.open?'Click to collapse':'Click to expand'))}" style="${o.attrs?'cursor:pointer;user-select:none;':''}background:${P.head};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
     <div style="min-width:0;flex:1">
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
         ${o.open===undefined?'':`<span class="${o.chevClass||''}" style="font-size:16px;color:${accent}">${o.open?'▼':'▶'}</span>`}
@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.488';
+const BUILD_VERSION='3.10.489';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1505,9 +1505,14 @@ function subscribeLineups(){
 // A story's episode (c.broadcastEpisode / repeat links) is only written when the Line-Up is finalised.
 const LU_FINALISER_EMAIL='stenette@carteblanche.co.za';
 function luCanFinalise(){return getEffectiveRole()==='admin'||String(currentUser?.email||'').toLowerCase()===LU_FINALISER_EMAIL;}
+// Line-ups from before FINALISE count as finalised only where the episode was really done (v3.10.489):
+// aired, the S39 next-to-air at launch (EP 37), or a pre-record. Later episodes start as DRAFT.
+const LU_LEGACY_FINAL_UPTO={'39':37};
+function luLegacyFinal(ep){return epIsPastDate(ep)||isPreRecordEp(ep)||Number(ep)<=(LU_LEGACY_FINAL_UPTO[String(currentSeason)]||0);}
 function luSrc(ep,draft){
   const s=lineups[String(ep)];
-  if(!s||draft||!('final' in s))return s;
+  if(draft)return s;
+  if(!s||!('final' in s))return luLegacyFinal(ep)?s:{items:[],excluded:[],_none:true};
   return s.final||{items:[],excluded:[],_none:true};
 }
 // Before the first change to an episode's plan: keep what the portal uses today as its finalised copy.
@@ -1524,7 +1529,7 @@ function luNorm(items){return JSON.stringify((items||[]).map(i=>i.liveStudio?['L
 function luFinalState(ep){
   const s=lineups[String(ep)];
   const draft=getLineupItems(ep,true);
-  if(!s||!('final' in s))return draft.length?'final':'empty';
+  if(!s||!('final' in s))return draft.length?(luLegacyFinal(ep)?'final':'draft'):'empty';
   if(!s.final)return draft.length?'draft':'empty';
   return luNorm(draft)===luNorm(getLineupItems(ep))?'final':'changed';
 }
@@ -2471,6 +2476,7 @@ function render(){
   const _cmScroll2=document.getElementById('comm-scroll');if(_cmScroll2&&_cmScrollTop)_cmScroll2.scrollTop=_cmScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
   _keepScroll.forEach(([id,t,l])=>{const el=document.getElementById(id);if(el){if(t)el.scrollTop=t;if(l)el.scrollLeft=l;}});
+  epJumpToNext();
   // Studio Call Sheet list: open at the episode you came from, or the next one to air
   if(csPickJump&&tab==='callsheet'){const l=document.querySelector('.cs-pick-list');if(l){const t=csPickJump==='next'?l.querySelector('[data-cs-next="1"]'):l.querySelector(`.cs-ep-pick[data-ep="${csPickJump}"]`);csPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   epiAfterRender();
@@ -11307,6 +11313,28 @@ function luFinalHtml(ep,canChange){
   return badge+btn;
 }
 function luCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
+// ── Opening a tab shows the next episode to air at the top (v3.10.489) ──
+// Episode lists run oldest → newest, so the next show used to sit at the bottom. When a tab opens,
+// the next-to-air episode heading is scrolled to the top of its list (once — afterwards you scroll freely).
+let _epJump={tab:null,pending:false,t:0};
+function epJumpToNext(){
+  if(_epJump.tab!==tab){_epJump={tab,pending:!['home','commissions'].includes(tab),t:Date.now()};}
+  if(!_epJump.pending)return;
+  if(Date.now()-_epJump.t>6000){_epJump.pending=false;return;} // data took too long — leave it
+  // worked out fresh (epNextToAir() caches briefly and can still hold 'none' from before the data arrived)
+  const today=new Date().toISOString().split('T')[0];let n=null,bd=null;
+  getEpNums().forEach(x=>{const d=resolveDate(Number(x));if(d&&d>=today&&(bd===null||d<bd)){n=Number(x);bd=d;}});
+  if(!n)return;
+  const el=document.querySelector(`#root [data-lu-ep-block="${n}"],#root .er-head[data-ep-toggle="${n}"],#root [data-ep-head="${n}"]`);
+  if(!el)return;
+  let p=el.parentElement;
+  while(p&&p!==document.body){
+    const oy=getComputedStyle(p).overflowY;
+    if((oy==='auto'||oy==='scroll')&&p.scrollHeight>p.clientHeight){p.scrollTop+=el.getBoundingClientRect().top-p.getBoundingClientRect().top-8;break;}
+    p=p.parentElement;
+  }
+  _epJump.pending=false;
+}
 // ── Line-Ups BOARD view (v3.10.488) ─────────────────────────────────────────────────────────
 // Stenette's Excel layout: one column per episode (newest on the left), story cards you drag.
 // Same data, same rights and the same plan → FINALISE flow as the Detailed view; nothing new is stored.
@@ -11328,6 +11356,7 @@ function luViewSwitch(){
 document.addEventListener('click',function luViewClick(e){
   const b=e.target.closest('[data-lu-view]');if(!b)return;
   try{localStorage.setItem(luViewKey(),b.dataset.luView);}catch(_e){}
+  _epJump.tab=null; // jump to the next episode again in the other view
   render();
 });
 // Can the Line-Up of this episode be changed right now? (same rule as the Detailed view)
