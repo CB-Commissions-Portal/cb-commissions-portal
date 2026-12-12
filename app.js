@@ -171,6 +171,7 @@ function epFlagBadges(ep,size=12){
   const b=`font-size:${size}px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap`;
   return(isPreRecordEp(ep)?`<span style="${b};background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd">● PRE-RECORD</span>`:'')
     +(isRepeatContent(ep)?`<span style="${b};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ REPEAT CONTENT</span>`:'')
+    +(tab!=='lineups'&&!epIsPastDate(ep)&&luFinalState(ep)!=='final'&&!getLineupItems(ep).length?`<span style="${b};background:#f1f5f9;color:#475569;border:1px dashed #64748b" title="Editorial is still planning this episode in Line-Ups">LINE-UP NOT FINALISED YET</span>`:'')
     +(isEpDelivered(ep)&&!epIsPastDate(ep)?`<span style="${b};background:#fff;color:#7c3aed;border:1px solid #7c3aed" title="Pre-record delivered — its Line-Up is locked">🔒 DELIVERED</span>`:'');
 }
 // ── Shared episode-row look (v3.10.458) — same optics as Line-Ups / Studio Script Build ──
@@ -285,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.486';
+const BUILD_VERSION='3.10.487';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1495,11 +1496,85 @@ function subscribeLineups(){
 }
 // ── Line-Up order: the single source of truth for "what order do inserts play in an episode" ──
 // (Line-Ups tab owns this; Episode Register, Transcripts and the exports below all read it.)
-function getLineupItems(ep){
+// ── Line-Up FINALISED (v3.10.487) ──────────────────────────────────────────────────────────
+// lineups/{ep}.items + .excluded = the working plan (what the Line-Ups tab shows and edits).
+// lineups/{ep}.final = {items,excluded,at,by} = what the REST of the portal uses (Episode Register,
+// ticker, Script Build, Transcripts, Music Cue Sheets, Episode Information, Commission List episode).
+// final:null = never finalised. No 'final' key = a line-up from before this feature: it counts as
+// finalised exactly as it stands, so nothing changes for it until someone edits it.
+// A story's episode (c.broadcastEpisode / repeat links) is only written when the Line-Up is finalised.
+const LU_FINALISER_EMAIL='stenette@carteblanche.co.za';
+function luCanFinalise(){return getEffectiveRole()==='admin'||String(currentUser?.email||'').toLowerCase()===LU_FINALISER_EMAIL;}
+function luSrc(ep,draft){
+  const s=lineups[String(ep)];
+  if(!s||draft||!('final' in s))return s;
+  return s.final||{items:[],excluded:[],_none:true};
+}
+// Before the first change to an episode's plan: keep what the portal uses today as its finalised copy.
+function luEnsureFinal(ep){
+  ep=String(ep);const s=lineups[ep];
+  if(s&&('final' in s))return;
+  const cur=getLineupItems(ep).map(i=>({...i}));
+  const exc=((s&&s.excluded)||[]).map(String);
+  if(!s)lineups[ep]={director:'',presenter1:'',presenter2:'',items:cur.map(i=>({...i})),excluded:[]};
+  lineups[ep].final=cur.length?{items:cur,excluded:exc,at:'',by:''}:null;
+}
+function luNorm(items){return JSON.stringify((items||[]).map(i=>i.liveStudio?['L',String(i.liveDuration||''),String(i.liveNote||'')]:['C',String(i.commNum||'')]));}
+// 'final' (finalised, no changes since) · 'changed' (finalised, plan changed since) · 'draft' (never finalised) · 'empty'
+function luFinalState(ep){
+  const s=lineups[String(ep)];
+  const draft=getLineupItems(ep,true);
+  if(!s||!('final' in s))return draft.length?'final':'empty';
+  if(!s.final)return draft.length?'draft':'empty';
+  return luNorm(draft)===luNorm(getLineupItems(ep))?'final':'changed';
+}
+function luFinalise(ep){
+  ep=String(ep);luEnsureFinal(ep);
+  const lu=lineups[ep];
+  const items=getLineupItems(ep,true).map(i=>({...i}));
+  const inPlan=new Set(items.filter(i=>!i.liveStudio&&i.commNum).map(i=>String(i.commNum)));
+  const rep=isRepeatContent(ep);
+  comms.filter(c=>!c.decommissioned&&c.commNum).forEach(c=>{
+    const cn=String(c.commNum),here=inPlan.has(cn);
+    if(rep){
+      const linked=commRepeatEps(c).includes(ep);
+      if(here&&!linked&&String(c.broadcastEpisode||'')!==ep)setCommRepeatEp(c,ep,true);
+      else if(!here&&linked)setCommRepeatEp(c,ep,false);
+      return;
+    }
+    const cur=String(c.broadcastEpisode||'');
+    if(here&&cur!==ep){
+      // Moving from another episode: take it out of that episode's finalised copy too
+      if(cur&&lineups[cur]){
+        luEnsureFinal(cur);const o=lineups[cur];
+        if(o.final&&(o.final.items||[]).some(i=>!i.liveStudio&&String(i.commNum)===cn)){
+          o.final={...o.final,items:o.final.items.filter(i=>i.liveStudio||String(i.commNum)!==cn)};saveLineup(cur,o);
+        }
+      }
+      updateComm(c.id,'broadcastEpisode',ep);
+    }else if(!here&&cur===ep)updateComm(c.id,'broadcastEpisode','');
+  });
+  lu.items=items;
+  lu.final={items:items.map(i=>({...i})),excluded:(lu.excluded||[]).map(String),at:new Date().toISOString(),by:currentUser?.displayName||currentUser?.email||''};
+  saveLineup(ep,lu);
+}
+// Which other (normal) episode's plan holds this story — '' if none.
+function luDraftEpOf(c,notEp){
+  const cn=String(c?.commNum||'');if(!cn)return'';
+  const keys=new Set([...Object.keys(lineups),String(c.broadcastEpisode||'')].filter(Boolean));
+  for(const k of keys){
+    if(k===String(notEp)||isRepeatContent(k))continue;
+    if(getLineupItems(k,true).some(i=>!i.liveStudio&&String(i.commNum)===cn))return k;
+  }
+  return'';
+}
+function getLineupItems(ep,draft=false){
   // Resolves an episode's canonical item list: saved Line-Up items, with any commissions
   // assigned to the episode but not yet explicitly added merged in at the end. Mirrors the
   // merge renderLineups() itself uses, so the two never disagree.
-  const saved=lineups[String(ep)];
+  // draft=true → the working plan (Line-Ups tab); otherwise the finalised copy (everyone else).
+  const saved=luSrc(ep,draft);
+  if(saved&&saved._none)return[];
   const epComms=comms
     .filter(c=>!c.decommissioned&&commInEp(c,ep)&&c.commNum&&c.storyName)
     .sort((a,b)=>(a.broadcastOrder||999)-(b.broadcastOrder||999));
@@ -1535,25 +1610,27 @@ function luEpSet(ep){return new Set(getLineupOrder(ep));}
 function luMoveCommToEp(c,ep){
   if(!c)return;
   ep=String(ep);
-  const old=String(c.broadcastEpisode||'');
-  // A story plays (first-airing) in one episode only: take it out of every other normal Line-Up
-  Object.keys(lineups).forEach(k=>{
+  const cn=String(c.commNum);
+  // A story plays (first-airing) in one episode only: take it out of every other normal Line-Up plan.
+  // (v3.10.487: plans only — the story's episode is written when the Line-Up is finalised.)
+  const keys=new Set([...Object.keys(lineups),String(c.broadcastEpisode||'')].filter(Boolean));
+  keys.forEach(k=>{
     if(k===ep||isRepeatContent(k))return;
-    const olu=lineups[k];
-    if(olu&&(olu.items||[]).some(i=>!i.liveStudio&&String(i.commNum)===String(c.commNum))){
-      olu.items=olu.items.filter(i=>i.liveStudio||String(i.commNum)!==String(c.commNum));
-      saveLineup(k,olu);
-    }
+    if(!getLineupItems(k,true).some(i=>!i.liveStudio&&String(i.commNum)===cn))return;
+    luEnsureFinal(k);const olu=lineups[k];
+    olu.items=(olu.items||[]).filter(i=>i.liveStudio||String(i.commNum)!==cn);
+    olu.excluded=[...new Set([...(olu.excluded||[]).map(String),cn])]; // stops it merging back in from its finalised episode
+    saveLineup(k,olu);
   });
-  if(old!==ep)updateComm(c.id,'broadcastEpisode',ep);
 }
 // Asks before taking a story away from another episode. Returns false if the user says no.
 function luConfirmMove(c,ep){
-  const old=String(c?.broadcastEpisode||'');
+  const old=luDraftEpOf(c,ep);
   if(!old||old===String(ep))return true;
+  if(isEpDelivered(old)&&!epIsPastDate(old)&&!luPastUnlocked.has(old)){alert(`"${c.storyName||c.commNum}" is in EP ${old}, which is DELIVERED and locked.\n\nUnlock EP ${old} in Line-Ups first if it really must move.`);return false;}
   const d=resolveDate(Number(old));
   const aired=d&&d<new Date().toISOString().split('T')[0];
-  return confirm(`"${c.storyName||c.commNum}" is allocated to EP ${old}${aired?' (already broadcast)':''}.\n\nMove it to EP ${ep}? It will be taken out of the EP ${old} Line-Up.`);
+  return confirm(`"${c.storyName||c.commNum}" is allocated to EP ${old}${aired?' (already broadcast)':''}.\n\nMove it to EP ${ep}? It will be taken out of the EP ${old} Line-Up.${aired?'':' (Both episodes need FINALISE to pass it on.)'}`);
 }
 // ── Script slugs (v3.10.440) — one word per story (e.g. FIRE), set in Line-Ups and stored on the
 // commission (c.scriptSlug) so it follows the story to whichever episode it plays in. The Studio
@@ -11217,6 +11294,16 @@ function renderBroadcastList(){
 }
 
 // Line-Ups editing: Super Admin, Admin (deputy) + Editorial only (v3.10.393–394); everyone else who can open it views.
+function luFinalHtml(ep,canChange){
+  const st=luFinalState(ep);if(st==='empty'||st==='final'&&epIsPastDate(ep))return'';
+  const b='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap';
+  const f=(lineups[String(ep)]||{}).final;
+  const badge=st==='final'?`<span style="${b};background:#fff;color:#15803d;border:1px solid #15803d" title="${f&&f.at?esc('Finalised '+fmtDate(f.at.slice(0,10))+(f.by?' by '+f.by:'')):'Finalised'}">✓ LINE-UP FINALISED</span>`
+    :st==='draft'?`<span style="${b};background:#f1f5f9;color:#475569;border:1px dashed #64748b" title="Still being planned — the rest of the portal doesn't see this episode's stories yet">DRAFT — NOT FINALISED</span>`
+    :`<span style="${b};background:#fff7ed;color:#c2410c;border:1px dashed #c2410c" title="Changed since it was finalised — the rest of the portal still uses the last finalised version">CHANGES NOT FINALISED</span>`;
+  const btn=st!=='final'&&canChange&&luCanFinalise()?`<button class="lu-finalise" data-ep="${ep}" style="${b};cursor:pointer;background:#15803d;color:#fff;border:1px solid #15803d;font-size:13px;padding:4px 12px" title="Pass this Line-Up on to the rest of the portal">✓ FINALISE</button>`:'';
+  return badge+btn;
+}
 function luCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
 function renderLineups(epNums){
   const role=getEffectiveRole();
@@ -11236,9 +11323,12 @@ function renderLineups(epNums){
   });
   const eps=[...epNums].sort((a,b)=>a-b);
 
+  // Which episode plans hold each story (for the "also in another Line-Up" warning)
+  const luPlanEps=new Map();
+  new Set([...eps.map(String),...Object.keys(lineups)]).forEach(k=>{if(isRepeatContent(k))return;getLineupItems(k,true).forEach(i=>{if(i.liveStudio||!i.commNum)return;const a=luPlanEps.get(String(i.commNum))||[];a.push(k);luPlanEps.set(String(i.commNum),a);});});
   function getLineup(ep){
     const saved=lineups[String(ep)];
-    const items=getLineupItems(ep);
+    const items=getLineupItems(ep,true);
     if(!saved)return {director:'',presenter1:'',presenter2:'',items};
     return {...saved, items};
   }
@@ -11312,9 +11402,11 @@ function renderLineups(epNums){
           ${!confirmed&&slug?`<span style="font-size:10px;font-weight:800;color:#9ca3af;letter-spacing:.5px">SUGGESTED</span>`:''}
         </span>`;
         // Story is in this Line-Up but allocated to a different episode (and isn't a repeat airing here)
-        const elsewhere=cAll&&!isRepeatAiring(cAll,ep)&&String(cAll.broadcastEpisode||'')!==String(ep);
-        const elsewhereHtml=elsewhere?`<div style="flex-basis:100%;display:flex;align-items:center;gap:10px;margin-top:4px;padding:6px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:5px">
-          <span style="font-size:13px;font-weight:800;color:#b91c1c">⚠ ${cAll.broadcastEpisode?`This story is allocated to EP ${esc(String(cAll.broadcastEpisode))}`:'This story is not allocated to any episode'} — not to EP ${esc(String(ep))}.</span>
+        const _otherPlan=cAll&&!isRepeatContent(ep)?(luPlanEps.get(String(item.commNum))||[]).filter(x=>x!==String(ep)):[];
+        const elsewhere=_otherPlan.length>0;
+        const _pendingFrom=!elsewhere&&cAll&&!isRepeatContent(ep)&&String(cAll.broadcastEpisode||'')!==String(ep)&&luFinalState(ep)!=='final';
+        const elsewhereHtml=_pendingFrom?`<div style="flex-basis:100%;font-size:12px;font-weight:700;color:#6b7280;margin-top:2px">${cAll.broadcastEpisode?`Moves from EP ${esc(String(cAll.broadcastEpisode))} when this Line-Up is finalised`:'Joins this episode when the Line-Up is finalised'}</div>`:elsewhere?`<div style="flex-basis:100%;display:flex;align-items:center;gap:10px;margin-top:4px;padding:6px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:5px">
+          <span style="font-size:13px;font-weight:800;color:#b91c1c">⚠ This story is also in the EP ${esc(_otherPlan.join(', EP '))} Line-Up.</span>
           ${rowEdit?`<button class="lu-claim" data-ep="${ep}" data-commnum="${esc(String(item.commNum))}" style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:4px;border:1px solid #b91c1c;background:#fff;color:#b91c1c;cursor:pointer">Allocate to EP ${esc(String(ep))}</button>`:''}
         </div>`:'';
         itemsHtml+=`<div class="lu-row" style="${rowBg};padding:14px 18px;border-radius:6px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -11355,6 +11447,7 @@ function renderLineups(epNums){
           ${epPhaseChip(ep)}
           ${epType==='normal'&&isPreRecordEp(ep)?'':`<span style="font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;${epType==='extended'?'background:#fef3c7;color:#b45309;border:1px solid #fde68a':'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0'}">${epType==='extended'?'★ EXTENDED':'NORMAL'}</span>`}
           ${epFlagBadges(ep)}
+          ${luFinalHtml(ep,rowEdit)}
           ${epDate?`<span style="font-size:15px;color:${P.sub}">${fmtDate(epDate)}</span>`:''}
         </div>
         <span style="font-size:18px;font-weight:800;color:${totColor};font-family:monospace">Total: ${decToMmSs(tot)} <span style="font-size:13px;font-weight:600;color:#9ca3af">${isRepeatContent(ep)?'/ Repeat content — no paid allocation':`/ Paid Allocation: ${decToMmSs(epAlloc)}`}</span></span>
@@ -14605,11 +14698,10 @@ document.addEventListener('change',function luChangeHandler(e){
     lineups[ep].items.push({commNum:String(cn),liveStudio:false});
     if(lineups[ep].excluded)lineups[ep].excluded=lineups[ep].excluded.filter(x=>String(x)!==String(cn));
     // Repeat Content episode: link the story as a repeat airing (it keeps its original episode)
-    if(isRepeatContent(ep)){
-      if(ac&&String(ac.broadcastEpisode||'')!==String(ep)){setCommRepeatEp(ac,ep,true);showToast(`${cn} added to EP ${ep} as a repeat`);}
-    }
+    // (v3.10.487: the repeat link is made when the Line-Up is finalised)
+    if(isRepeatContent(ep)&&ac&&String(ac.broadcastEpisode||'')!==String(ep))showToast(`${cn} added to EP ${ep} as a repeat`);
     saveLineup(ep,lineups[ep]);
-    if(!isRepeatContent(ep)&&ac){const was=String(ac.broadcastEpisode||'');luMoveCommToEp(ac,ep);if(was&&was!==String(ep))showToast(`${ac.storyName||cn} moved from EP ${was} to EP ${ep}`);}
+    if(!isRepeatContent(ep)&&ac){const was=luDraftEpOf(ac,ep);luMoveCommToEp(ac,ep);if(was)showToast(`${ac.storyName||cn} moved from EP ${was} to EP ${ep}`);}
     luFlushFields();render();
   }
 });
@@ -14677,7 +14769,7 @@ document.addEventListener('click',function luClickHandler(e){
     if(!ep)return;
     // Crystallize the full resolved (saved + auto-merged) list before swapping, so idx lines up
     // with what's on screen, and the new order becomes explicit and persisted going forward.
-    const resolved=getLineupItems(ep);
+    const resolved=getLineupItems(ep,true);
     const swapWith=upBtn?idx-1:idx+1;
     if(swapWith<0||swapWith>=resolved.length)return;
     const tmp=resolved[idx];resolved[idx]=resolved[swapWith];resolved[swapWith]=tmp;
@@ -14704,19 +14796,16 @@ document.addEventListener('click',function luClickHandler(e){
     if(!lineups[ep].items)lineups[ep].items=[];
     if(commNum){
       const rc0=comms.find(c=>String(c.commNum)===String(commNum));
-      const unalloc=rc0&&!isRepeatContent(ep)&&String(rc0.broadcastEpisode||'')===String(ep);
-      if(unalloc&&!confirm(`Remove "${rc0.storyName||commNum}" from EP ${ep}?\n\nIt will no longer be allocated to any episode.`))return;
+      const unalloc=rc0&&!isRepeatContent(ep);
+      if(unalloc&&!confirm(`Remove "${rc0.storyName||commNum}" from EP ${ep}?\n\nIt goes back to the stories not in an episode. Click FINALISE for the rest of the portal to see the change.`))return;
       // Remove by commNum — works regardless of array index
       lineups[ep].items=lineups[ep].items.filter(i=>String(i.commNum||'')!==String(commNum));
-      // Line-Ups owns allocation: taking a story out of its own episode un-allocates it
-      if(unalloc)updateComm(rc0.id,'broadcastEpisode','');
+      // (v3.10.487: the story's episode is cleared when the Line-Up is finalised)
       // Add to excluded so auto-merge doesn't re-add it
       lineups[ep].excluded=lineups[ep].excluded||[];
       if(!lineups[ep].excluded.includes(String(commNum)))
         lineups[ep].excluded.push(String(commNum));
-      // Removing a repeat airing also removes the repeat link from the commission
-      const rc=comms.find(c=>String(c.commNum)===String(commNum));
-      if(rc&&commRepeatEps(rc).includes(String(ep)))setCommRepeatEp(rc,ep,false);
+      // (a repeat airing's link is removed when the Line-Up is finalised)
     } else {
       // Live Studio item — remove by idx
       lineups[ep].items.splice(idx,1);
@@ -17618,6 +17707,20 @@ document.addEventListener('click',function mobNavClick(e){
   if(e.target.closest('#mob-menu-btn')){h.classList.toggle('mob-nav-open');return;}
   if(h.classList.contains('mob-nav-open')&&(e.target.closest('#mob-nav-backdrop')||e.target.closest('.sidebar [data-tab]')))h.classList.remove('mob-nav-open');
 });
+// Line-Ups: keep the finalised copy before the first change to an episode's plan (v3.10.487)
+['click','change','input'].forEach(t=>document.addEventListener(t,function luPlanGuard(e){
+  if(tab!=='lineups'||!luCanEdit())return;
+  const el=e.target.closest&&e.target.closest('#root [data-ep]');
+  if(el&&el.dataset.ep&&!el.classList.contains('lu-finalise'))luEnsureFinal(el.dataset.ep);
+},true));
+document.addEventListener('click',function luFinaliseClick(e){
+  const b=e.target.closest('.lu-finalise');if(!b)return;
+  e.stopPropagation();
+  if(!luCanFinalise()||!luCanEdit())return;
+  const ep=String(b.dataset.ep);
+  if(!confirm(`FINALISE the EP ${ep} Line-Up?\n\nThe rest of the portal (Episode Register, minutes ticker, Studio Script Build, Transcripts, Music Cue Sheets, Episode Information and the Commission List episode) will now use this Line-Up, and its stories are allocated to EP ${ep}.\n\nIf you change it later, click FINALISE again.`))return;
+  luFinalise(ep);showToast(`EP ${ep} Line-Up finalised`);render();
+},true);
 // Episode Register: mark a pre-record as delivered (Editorial + Super Admin) — v3.10.486
 document.addEventListener('click',function epDelivClick(e){
   const b=e.target.closest('[data-deliv-ep]');if(!b||tab!=='episodes'||!epDeliveredCan())return;
