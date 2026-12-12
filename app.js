@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.483';
+const BUILD_VERSION='3.10.484';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -518,6 +518,7 @@ let transcriptPart=0; // v3.10.443: 0 = whole story; 1/2 = PART 1 / PART 2 of a 
 let transcriptVersion='original'; // 'original' | 'repeat' — which version of the open commission's transcript is shown
 let transcriptUnlocked=null; // commNum whose locked (Ready) original has been unlocked for editing this session
 let transcriptLiveEp=null; // episode number selected in live show transcript
+let transcriptStatusFilter=null; // v3.10.484: Commission Transcripts by status — null = role default (Transcripts role opens on Draft)
 let transcriptEpFilter='all'; // filter Commission Transcripts sidebar by allocated episode
 let ppActiveComms=[]; // ordered list of commNums added to the post prod schedule
 let ppSortField='commNum';
@@ -1208,6 +1209,13 @@ async function saveCommTranscript(commNum,data){
 // separate transcript saved as comm_transcripts/{commNum}__repeat. It starts as a copy of the original
 // and is edited on its own, so the original approved transcript stays untouched on record.
 function trRepeatKey(commNum){return String(commNum)+'__repeat';}
+// Every transcript status a commission has: each PART if split, plus the REPEAT TRANSCRIPT ('' = none yet)
+function trCommStatuses(c){
+  const pc=commParts(c);const ks=pc?pc.map((_,k)=>k+1):[0];
+  const bases=[String(c.commNum),...(trHasRepeat(c)?[trRepeatKey(c.commNum)]:[])];
+  return bases.flatMap(b=>ks.map(k=>commTranscripts[trPartKey(b,k)]?.status||''));
+}
+function trStatusFilterNow(){return transcriptStatusFilter??(getEffectiveRole()==='transcripts'?'draft':'all');}
 function trHasRepeat(c){return commRepeatEps(c).some(e=>String(e)!==String(c?.broadcastEpisode||''));}
 // The transcript to use for commission c in episode ep: the REPEAT TRANSCRIPT on its repeat airing, else the original.
 function trForEp(c,ep,part=0){
@@ -11901,7 +11909,11 @@ function renderTranscripts(epNums){
   // ─── COMMISSION TRANSCRIPTS ─────────────────────────────────────────────
   if(transcriptView==='comm'){
     const _trSet=transcriptEpFilter==='all'?null:luEpSet(transcriptEpFilter);
-    const epFilteredComms=activeComms.filter(c=>!_trSet||_trSet.has(String(c.commNum)));
+    const epOnlyComms=activeComms.filter(c=>!_trSet||_trSet.has(String(c.commNum)));
+    // v3.10.484: Draft = waiting for the scribe · In Progress = waiting for Deputy Admin · Ready = done
+    const _stF=trStatusFilterNow();
+    const _stN=v=>v==='all'?epOnlyComms.length:epOnlyComms.filter(c=>trCommStatuses(c).includes(v==='none'?'':v)).length;
+    const epFilteredComms=_stF==='all'?epOnlyComms:epOnlyComms.filter(c=>trCommStatuses(c).includes(_stF==='none'?'':_stF));
     let rightPanel='';
     if(transcriptSelectedComm!==null){
       const comm=comms.find(c=>String(c.commNum)===String(transcriptSelectedComm));
@@ -11982,6 +11994,10 @@ function renderTranscripts(epNums){
             <option value="all" ${transcriptEpFilter==='all'?'selected':''}>All Episodes</option>
             ${epNums.map(n=>`<option value="${n}" ${transcriptEpFilter===String(n)?'selected':''}>EP ${n}${settings.epDates?.[n]?' · '+fmtDate(settings.epDates[n]):''}</option>`).join('')}
           </select>
+          <div style="font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Search by Transcript Status</div>
+          <select id="tr-st-filter" style="width:100%;background:${_stF==='all'?'#f9fafb':'#eff6ff'};border:1px solid ${_stF==='all'?'#d1dae8':'#0066CC'};border-radius:6px;color:#111827;font-size:14px;padding:7px 10px;outline:none;font-family:inherit;box-sizing:border-box;margin-bottom:8px;cursor:pointer;font-weight:${_stF==='all'?400:700}">
+            ${[['all','All statuses'],['draft','Draft — ready for the scribe'],['inprogress','In Progress — ready for checking'],['ready','Ready — done'],['none','No transcript yet']].map(([v,l])=>`<option value="${v}" ${_stF===v?'selected':''}>${l} (${_stN(v)})</option>`).join('')}
+          </select>
           <input id="tr-comm-search" placeholder="Search commissions…" style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#111827;font-size:14px;padding:7px 10px;outline:none;font-family:inherit;box-sizing:border-box">
         </div>
         <div id="tr-comm-list" style="overflow-y:auto;flex:1">
@@ -11999,7 +12015,7 @@ function renderTranscripts(epNums){
               <div style="font-size:13px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.storyName||'Untitled')}</div>
               ${trHasRepeat(c)?`<div style="display:flex;align-items:center;gap:6px;margin-top:4px"><span style="font-size:11px;font-weight:800;color:#475569;letter-spacing:.3px">↺ REPEAT TRANSCRIPT</span><span style="margin-left:auto">${statusBadge(commTranscripts[trRepeatKey(c.commNum)]?.status)}</span></div>`:''}
             </div>`;
-          }).join(''):`<div style="padding:20px 14px;font-size:13px;color:#9ca3af;font-style:italic;text-align:center">No commissions allocated to EP${esc(transcriptEpFilter)}</div>`}
+          }).join(''):`<div style="padding:20px 14px;font-size:13px;color:#9ca3af;font-style:italic;text-align:center">${_stF!=='all'?`No ${{draft:'Draft',inprogress:'In Progress',ready:'Ready',none:'not-started'}[_stF]} transcripts${transcriptEpFilter!=='all'?' in EP'+esc(transcriptEpFilter):''} 🎉`:`No commissions allocated to EP${esc(transcriptEpFilter)}`}</div>`}
         </div>
       </div>
       <div style="flex:1;min-width:0;overflow:hidden">${rightPanel}</div>
@@ -13843,6 +13859,7 @@ function bindApp(){
       render();
     });
     document.getElementById('tr-ep-filter')?.addEventListener('change',e=>{transcriptEpFilter=e.target.value;render();});
+    document.getElementById('tr-st-filter')?.addEventListener('change',e=>{transcriptStatusFilter=e.target.value;render();});
     document.getElementById('tr-comm-search')?.addEventListener('input',e=>{
       const q=e.target.value.toLowerCase();
       document.querySelectorAll('.tr-comm-row').forEach(row=>{row.style.display=row.textContent.toLowerCase().includes(q)?'':'none';});
