@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.499';
+const BUILD_VERSION='3.10.500';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1966,6 +1966,7 @@ function ecExportPDF(ep){
     } else if(b.type==='empty'){
       rows+=`<tr><td colspan="2" style="padding:8pt 0">&nbsp;</td></tr>`;
     } else {
+      if(b.auto&&!(b.names||[]).some(Boolean))return; // story crew not filled in: leave the line out
       const names=(b.names||[]).filter(Boolean).map(n=>`<div>${esc(n)}</div>`).join('');
       rows+=`<tr style="border-bottom:1px solid #f0f0f0;page-break-inside:avoid;break-inside:avoid"><td style="font-weight:700;text-transform:uppercase;color:#0000FF;font-size:9pt;padding:5pt 12pt;width:38%;vertical-align:top">${esc(b.discipline||'')}</td><td style="font-size:10pt;color:#111;padding:5pt 12pt;line-height:1.6">${names}</td></tr>`;
     }
@@ -2004,6 +2005,7 @@ function ecExportTXT(ep){
     } else if(b.type==='empty'){
       txt+=`\n`;
     } else {
+      if(b.auto&&!(b.names||[]).some(Boolean))return;
       txt+=`\n${(b.discipline||'').toUpperCase()}\n`;
       (b.names||[]).filter(Boolean).forEach(nm=>{txt+=`${nm}\n`;});
     }
@@ -3785,8 +3787,50 @@ const EC_CREW_MAP={
   'ASSISTANT STUDIO DIRECTOR':['assistantDirector'],'STUDIO DIRECTOR':['studioDirector']};
   // EDITORIAL MANAGER is show-wide too (not linked) — Studio Crew's Editorial Manager is for the Call Sheet only.
 function ecIsLinkedEp(ep){return /^\d+$/.test(String(ep))&&Number(ep)>=EC_LINK_FROM_EP;}
+// ── Story credits from Line-Ups + EPG & Episode Synopsis (v3.10.500) ─────────────────────────
+// Each Line-Up story (In-House excluded) gets a heading with its MEDIA name: the Episode Synopsis
+// story linked to it by Commission #. No link yet → production name, flagged ⚠ in the portal.
+// Crew (DOP, camera assistant, editor, audio final mix — or producer for licensed) from the commission.
+// Only episodes that have not aired yet; aired episodes keep what was saved.
+const EC_STORY_DISC=new Set(['DIRECTOR OF PHOTOGRAPHY','CAMERA ASSISTANT','EDITOR','AUDIO FINAL MIX','PRODUCER']);
+function ecStoryAuto(ep){return ecIsLinkedEp(ep)&&!epIsPastDate(ep);}
+function ecMediaName(ep,c){
+  const cn=String(c.commNum||'').trim();
+  const st=cn&&epInfoOf(ep).synopsis.find(x=>String(x.commNum||'').trim()===cn&&String(x.story||'').trim());
+  return st?String(st.story).trim():'';
+}
+function ecStoryBlocks(ep){
+  const out=[];
+  getLineupOrderedComms(ep).filter(c=>!c.isInHouse&&(c.storyName||c.commNum)).forEach((c,i)=>{
+    if(i)out.push({type:'empty',auto:true});
+    const media=ecMediaName(ep,c);
+    out.push({type:'heading',auto:true,text:`“${(media||c.storyName||'').toUpperCase()}”`,noMedia:!media,commNum:String(c.commNum||''),prodName:c.storyName||''});
+    const rows=c.isLicensed?[['PRODUCER',c.producer]]
+      :[['DIRECTOR OF PHOTOGRAPHY',c.dop],['CAMERA ASSISTANT',c.ca],['EDITOR',c.editor],['AUDIO FINAL MIX',c.afm]];
+    rows.forEach(([d,v])=>out.push({type:'entry',auto:true,discipline:d,names:[String(v||'').replace(/\s+/g,' ').trim().toUpperCase()],commNum:String(c.commNum||'')}));
+  });
+  return out;
+}
+function ecIsStoryHead(b){return b&&b.type==='heading'&&(b.auto||/^\s*["“”'‘’]/.test(b.text||''));}
+function ecApplyStories(ep,blocks){
+  if(!ecStoryAuto(ep))return blocks;
+  const heads=blocks.map((b,i)=>ecIsStoryHead(b)?i:-1).filter(i=>i>=0);
+  let start,end;
+  if(heads.length){
+    start=heads[0];end=heads[heads.length-1]+1;
+    while(end<blocks.length&&blocks[end].type==='entry'&&(blocks[end].auto||EC_STORY_DISC.has(String(blocks[end].discipline||'').trim().toUpperCase())))end++;
+  }else{
+    // no story section yet: put it just before STUDIO FACILITIES
+    const sf=blocks.findIndex(b=>b.type==='entry'&&String(b.discipline||'').trim().toUpperCase()==='STUDIO FACILITIES');
+    if(sf<0)return blocks;
+    start=end=sf;
+  }
+  const gen=ecStoryBlocks(ep);
+  if(!heads.length&&gen.length)gen.push({type:'empty',auto:true});
+  return[...blocks.slice(0,start),...gen,...blocks.slice(end)];
+}
 function ecWithCrew(ep,credits){
-  const blocks=JSON.parse(JSON.stringify(Array.isArray(credits)?credits:[]));
+  const blocks=ecApplyStories(ep,JSON.parse(JSON.stringify(Array.isArray(credits)?credits:[])));
   const locked=new Set(); // "bi:ni" + "bi:d" (discipline)
   const missing=new Set(); // "bi:ni" — empty in Studio Crew
   if(!ecIsLinkedEp(ep))return{blocks,locked,missing};
@@ -3800,9 +3844,14 @@ function ecWithCrew(ep,credits){
     vals.forEach((v,i)=>{b.names[i]=v;locked.add(bi+':'+i);if(!v)missing.add(bi+':'+i);});
     locked.add(bi+':d');
   });
+  blocks.forEach((b,bi)=>{if(!b.auto)return;
+    locked.add(bi+':d');locked.add(bi+':h');
+    if(b.type==='entry')(b.names||['']).forEach((v,i)=>{locked.add(bi+':'+i);if(!v)missing.add(bi+':'+i);});
+  });
   return{blocks,locked,missing};
 }
 function renderECBlock(b,bi,total,ep,canEd,locked=new Set(),missing=new Set()){
+  if(b.auto)canEd=false; // story credits are built automatically — change them at the source
   const isH=b.type==='heading';
   const isEmpty=b.type==='empty';
   const BS='background:#f0f4f8;border:1px solid #d1dae8;border-radius:3px;font-size:11px;padding:2px 5px;cursor:pointer;color:#4b5563;line-height:1;font-family:inherit';
@@ -3820,6 +3869,10 @@ function renderECBlock(b,bi,total,ep,canEd,locked=new Set(),missing=new Set()){
     <span style="flex:1;color:#9ca3af;font-size:12px;font-style:italic;letter-spacing:.3px">— empty row —</span>
     ${actBtns}
   </div>`;
+  if(isH&&b.auto)return`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:${b.noMedia?'#fffbeb':'#dbe4ff'};border-left:4px solid ${b.noMedia?'#d97706':'#3b5bdb'};border-radius:4px;padding:8px 12px;margin-bottom:6px">
+    <span style="font-weight:800;font-size:15px;color:#3b5bdb;letter-spacing:.5px">${esc(b.text||'')}</span>
+    <span style="font-size:12px;color:#6b7280">🔒 ${b.commNum?esc(b.commNum)+' · ':''}${b.noMedia?'<b style="color:#b45309">⚠ media name missing</b> — link this story by Commission # in Episode Information → EPG &amp; Episode Synopsis (production name used for now)':'media name from Episode Information → EPG &amp; Episode Synopsis'}</span>
+  </div>`;
   if(isH)return`<div style="display:flex;align-items:center;background:#dbe4ff;border-left:4px solid #3b5bdb;border-radius:4px;padding:8px 12px;margin-bottom:6px">
     <input class="ec-inp" ${epAttr} ${biAttr} data-ec-field="text" value="${esc(b.text||'')}" placeholder="HEADING TEXT…"
       style="flex:1;background:transparent;border:none;font-weight:800;font-size:15px;color:#3b5bdb;text-transform:uppercase;outline:none;font-family:inherit;letter-spacing:.5px;min-width:0"${canEd?'':' readonly'}>
@@ -3829,12 +3882,12 @@ function renderECBlock(b,bi,total,ep,canEd,locked=new Set(),missing=new Set()){
     <div style="width:36%;padding-right:12px;flex-shrink:0">
       <input class="ec-inp" ${epAttr} ${biAttr} data-ec-field="discipline" value="${esc(b.discipline||'')}" placeholder="DISCIPLINE"
         style="width:100%;background:transparent;border:none;font-weight:700;font-size:13px;color:#c92a2a;text-transform:uppercase;outline:none;font-family:inherit"${canEd&&!locked.has(bi+':d')?'':' readonly'}>
-      ${locked.has(bi+':d')?'<div style="font-size:11px;color:#9ca3af;margin-top:2px">🔒 From Studio Crew &amp; Schedule</div>':''}
+      ${locked.has(bi+':d')?`<div style="font-size:11px;color:#9ca3af;margin-top:2px">🔒 From ${b.auto?'the Commission List'+(b.commNum?' ('+esc(b.commNum)+')':''):'Studio Crew &amp; Schedule'}</div>`:''}
     </div>
     <div style="flex:1;min-width:0">
       ${(b.names||[]).map((nm,ni)=>{const lk=locked.has(bi+':'+ni),miss=missing.has(bi+':'+ni);return`<div style="display:flex;align-items:center;gap:5px;margin-bottom:3px">
         ${lk?`<span title="From Studio Crew & Schedule — change it there" style="font-size:11px">${miss?'⚠':'🔒'}</span>`:''}
-        <input class="ec-inp${miss?' ec-missing':''}" ${epAttr} ${biAttr} data-ec-field="name" data-ec-ni="${ni}" value="${esc(nm)}" placeholder="${miss?'Not filled in Studio Crew':'Name'}"${lk?' title="From Studio Crew & Schedule — change it there"':''}
+        <input class="ec-inp${miss?' ec-missing':''}" ${epAttr} ${biAttr} data-ec-field="name" data-ec-ni="${ni}" value="${esc(nm)}" placeholder="${miss?(b.auto?'Not filled in the Commission List':'Not filled in Studio Crew'):'Name'}"${lk?' title="From Studio Crew & Schedule — change it there"':''}
           style="flex:1;background:${miss?'#fffbeb':lk?'#f1f5f9':'transparent'};${miss?'font-style:italic;':''}border:none;border-bottom:1px solid #e5e7eb;font-size:14px;color:#111827;outline:none;font-family:inherit;padding:1px 0;min-width:0"${canEd&&!lk?'':' readonly'}>
         ${canEd&&!lk?`<button ${epAttr} data-ec-action="del-name" ${biAttr} data-ec-ni="${ni}" style="background:none;border:none;color:#d1d5db;cursor:pointer;font-size:11px;padding:0;line-height:1;flex-shrink:0" title="Remove">✕</button>`:''}
       </div>`;}).join('')}
@@ -3902,7 +3955,7 @@ function renderEndCredits(epNums){
           <span style="margin-left:auto">${statusHtml}</span>
         </div>
         <div style="padding:12px 16px">
-          ${ecIsLinkedEp(n)?`<div style="font-size:12px;color:#6b7280;margin-bottom:8px">🔒 Studio crew lines come from Studio Crew &amp; Schedule — change them there.${ecMissing.size?` <span style="color:#b45309;font-weight:700">⚠ ${ecMissing.size} not filled in Studio Crew yet (left blank).</span>`:''}</div>`:''}
+          ${ecIsLinkedEp(n)?`<div style="font-size:12px;color:#6b7280;margin-bottom:8px">🔒 Studio crew lines come from Studio Crew &amp; Schedule; story credits come from the Line-Up, the Commission List and the EPG &amp; Episode Synopsis — change them there.${ecMissing.size?` <span style="color:#b45309;font-weight:700">⚠ ${ecMissing.size} not filled in yet.</span>`:''}</div>`:''}
           ${credits.length?credits.map((b,bi)=>renderECBlock(b,bi,credits.length,n,canEd,ecLocked,ecMissing)).join('')
             :`<div style="color:#9ca3af;text-align:center;padding:40px;font-style:italic">No credits yet.${canEd?' Click +H or +E above to add blocks.':''}</div>`}
         </div>
