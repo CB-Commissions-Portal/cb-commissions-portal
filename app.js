@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.484';
+const BUILD_VERSION='3.10.485';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -518,7 +518,7 @@ let transcriptPart=0; // v3.10.443: 0 = whole story; 1/2 = PART 1 / PART 2 of a 
 let transcriptVersion='original'; // 'original' | 'repeat' — which version of the open commission's transcript is shown
 let transcriptUnlocked=null; // commNum whose locked (Ready) original has been unlocked for editing this session
 let transcriptLiveEp=null; // episode number selected in live show transcript
-let transcriptStatusFilter=null; // v3.10.484: Commission Transcripts by status — null = role default (Transcripts role opens on Draft)
+let transcriptStatusFilter=null; // v3.10.484: Commission Transcripts by status — null = role default (Transcripts → Draft, Deputy Admin → In Progress)
 let transcriptEpFilter='all'; // filter Commission Transcripts sidebar by allocated episode
 let ppActiveComms=[]; // ordered list of commNums added to the post prod schedule
 let ppSortField='commNum';
@@ -1215,7 +1215,7 @@ function trCommStatuses(c){
   const bases=[String(c.commNum),...(trHasRepeat(c)?[trRepeatKey(c.commNum)]:[])];
   return bases.flatMap(b=>ks.map(k=>commTranscripts[trPartKey(b,k)]?.status||''));
 }
-function trStatusFilterNow(){return transcriptStatusFilter??(getEffectiveRole()==='transcripts'?'draft':'all');}
+function trStatusFilterNow(){const r=getEffectiveRole();return transcriptStatusFilter??(r==='transcripts'?'draft':r==='deputyadmin'?'inprogress':'all');} // scribe → Draft, Deputy Admin → In Progress (v3.10.485)
 function trHasRepeat(c){return commRepeatEps(c).some(e=>String(e)!==String(c?.broadcastEpisode||''));}
 // The transcript to use for commission c in episode ep: the REPEAT TRANSCRIPT on its repeat airing, else the original.
 function trForEp(c,ep,part=0){
@@ -11996,7 +11996,7 @@ function renderTranscripts(epNums){
           </select>
           <div style="font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Search by Transcript Status</div>
           <select id="tr-st-filter" style="width:100%;background:${_stF==='all'?'#f9fafb':'#eff6ff'};border:1px solid ${_stF==='all'?'#d1dae8':'#0066CC'};border-radius:6px;color:#111827;font-size:14px;padding:7px 10px;outline:none;font-family:inherit;box-sizing:border-box;margin-bottom:8px;cursor:pointer;font-weight:${_stF==='all'?400:700}">
-            ${[['all','All statuses'],['draft','Draft — ready for the scribe'],['inprogress','In Progress — ready for checking'],['ready','Ready — done'],['none','No transcript yet']].map(([v,l])=>`<option value="${v}" ${_stF===v?'selected':''}>${l} (${_stN(v)})</option>`).join('')}
+            ${[['all','All statuses'],['draft','Draft — for the scribe'],['inprogress','In Progress — to check'],['ready','Ready — done'],['none','No transcript yet']].map(([v,l])=>`<option value="${v}" ${_stF===v?'selected':''}>${l} (${_stN(v)})</option>`).join('')}
           </select>
           <input id="tr-comm-search" placeholder="Search commissions…" style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#111827;font-size:14px;padding:7px 10px;outline:none;font-family:inherit;box-sizing:border-box">
         </div>
