@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.494';
+const BUILD_VERSION='3.10.495';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11342,7 +11342,7 @@ function epJumpToNext(){
 }
 // Board: every column's header block gets the same height, so the first story starts at the same level
 function lubEqualise(){
-  const tops=[...document.querySelectorAll('.lub-board .lub-top')];if(!tops.length)return;
+  const tops=[...document.querySelectorAll('.lub-scroll .lub-top')];if(!tops.length)return; // episode columns only — INSERTS keeps its short heading
   // line up each header row too (date, badges, FINALISE, total), then the whole block
   ['.lub-h1','.lub-h2','.lub-h3','.lub-h4','.lub-h6','.lub-h5'].forEach(sel=>{
     const rows=[...document.querySelectorAll('.lub-scroll '+sel)];rows.forEach(r=>r.style.minHeight='');

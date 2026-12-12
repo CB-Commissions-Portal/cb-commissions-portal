@@ -447,9 +447,9 @@ input[type="date"]{cursor:pointer}
 .lub-top{flex-shrink:0;border-bottom:2px solid #111827;background:#fff;display:flex;flex-direction:column}
 .lub-h1{font-size:17px;font-weight:900;color:#111827;padding:8px 12px 6px}
 .lub-h2{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:#111827;padding:5px 12px;border-top:1px solid #d1d5db}
-.lub-h3{display:flex;flex-wrap:wrap;gap:5px;padding:6px 12px;border-top:1px solid #d1d5db;min-height:24px}
+.lub-h3{display:flex;flex-wrap:wrap;gap:5px;align-items:flex-start;align-content:flex-start;padding:6px 12px;border-top:1px solid #d1d5db;min-height:24px}
 .lub-h4{font-size:14px;font-weight:600;color:#374151;padding:5px 12px;border-top:1px solid #d1d5db}
-.lub-h6{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 12px;border-top:1px solid #d1d5db;min-height:28px}
+.lub-h6{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-content:flex-start;padding:6px 12px;border-top:1px solid #d1d5db;min-height:28px}
 .lub-h5{padding:6px 12px;border-top:1px solid #d1d5db}
 .lub-lock{flex-shrink:0;font-size:13px;font-weight:800;color:#7c3aed;padding:6px 12px;border-top:1px solid #d1d5db;display:flex;gap:8px;align-items:center}
 .lub-lock button{font-size:12px;font-weight:800;padding:2px 9px;border-radius:4px;border:1px solid #d1d5db;background:#fff;color:#374151;cursor:pointer}
