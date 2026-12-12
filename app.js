@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.492';
+const BUILD_VERSION='3.10.493';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2480,7 +2480,7 @@ function render(){
   const _cmScroll2=document.getElementById('comm-scroll');if(_cmScroll2&&_cmScrollTop)_cmScroll2.scrollTop=_cmScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
   _keepScroll.forEach(([id,t,l])=>{const el=document.getElementById(id);if(el){if(t)el.scrollTop=t;if(l)el.scrollLeft=l;}});
-  epJumpToNext();
+  epJumpToNext();lubEqualise();
   // Studio Call Sheet list: open at the episode you came from, or the next one to air
   if(csPickJump&&tab==='callsheet'){const l=document.querySelector('.cs-pick-list');if(l){const t=csPickJump==='next'?l.querySelector('[data-cs-next="1"]'):l.querySelector(`.cs-ep-pick[data-ep="${csPickJump}"]`);csPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   epiAfterRender();
@@ -11340,6 +11340,19 @@ function epJumpToNext(){
   }
   _epJump.pending=false;
 }
+// Board: every column's header block gets the same height, so the first story starts at the same level
+function lubEqualise(){
+  const tops=[...document.querySelectorAll('.lub-board .lub-top')];if(!tops.length)return;
+  // line up each header row too (date, badges, FINALISE, total), then the whole block
+  ['.lub-h1','.lub-h2','.lub-h3','.lub-h4','.lub-h6','.lub-h5'].forEach(sel=>{
+    const rows=[...document.querySelectorAll('.lub-scroll '+sel)];rows.forEach(r=>r.style.minHeight='');
+    const m=Math.max(0,...rows.map(r=>r.offsetHeight));rows.forEach(r=>{r.style.minHeight=m+'px';r.style.boxSizing='border-box';});
+  });
+  tops.forEach(t=>t.style.minHeight='');
+  const h=Math.max(...tops.map(t=>t.offsetHeight));
+  tops.forEach(t=>t.style.minHeight=h+'px');
+}
+window.addEventListener('resize',()=>{if(tab==='lineups')lubEqualise();});
 // ── Line-Ups BOARD view (v3.10.488) ─────────────────────────────────────────────────────────
 // Stenette's Excel layout: one column per episode (newest on the left), story cards you drag.
 // Same data, same rights and the same plan → FINALISE flow as the Detailed view; nothing new is stored.
@@ -11439,7 +11452,7 @@ function renderLuBoard(epNums){
     const lockBar=deliv&&luCanEdit()?`<div class="lub-lock">🔒 Delivered — locked ${epDeliveredCan()?`<button class="lu-unlock-past" data-ep="${k}" data-deliv="1">${unl?'🔓 Lock again':'Unlock'}</button>`:''}</div>`
       :past&&getEffectiveRole()==='admin'?`<div class="lub-lock" style="color:#6b7280">Broadcast — read-only <button class="lu-unlock-past" data-ep="${k}">${unl?'🔓 Lock again':'Unlock'}</button></div>`:'';
     return`<div class="lub-col${nxt?' lub-next':''}" data-lub-col="${k}">
-      <div class="lub-hd">
+      <div class="lub-top"><div class="lub-hd">
         <div class="lub-h1">${d?d.slice(0,4):''} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</div>
         <div class="lub-h2" title="Anchors come from the Presenter Calendar / Studio Crew &amp; Schedule">${a1||a2?esc([a1,a2].filter(Boolean).join(' & ')):'<span style="color:#9ca3af;font-weight:500">anchors not set yet</span>'}<span style="margin-left:auto;opacity:.6">🔒</span></div>
         <div class="lub-h3">${epPhaseChip(ep,11)}${t==='normal'&&isPreRecordEp(ep)?'':epChip(t==='extended'?'★ EXTENDED':'NORMAL',t==='extended'?'yellow':'green')}${epFlagBadges(ep,11)}</div>
@@ -11447,7 +11460,7 @@ function renderLuBoard(epNums){
         <div class="lub-h6">${luFinalHtml(ep,edit)}</div>
         <div class="lub-h5"><span style="font-size:20px;font-weight:900;font-family:monospace;color:${totColor}">Total: ${decToMmSs(tot)}</span> <span style="font-size:12px;font-weight:700;color:#6b7280;font-family:monospace">${isRepeatContent(ep)?'/ Repeat — no paid allocation':`/ Paid Allocation: ${decToMmSs(alloc)}`}</span></div>
       </div>
-      ${lockBar}
+      ${lockBar}</div>
       <div class="lub-cards" id="lub-cards-${k}" data-keep-scroll="1" ${edit?`data-lub-drop="${k}"`:''}>
         ${cards||'<div class="lub-empty">No stories yet</div>'}
         ${edit?`<div class="lub-add"><select class="lu-add-comm" data-ep="${k}"><option value="">＋ add story…</option>${luBoardAddOptions(ep,items,pool)}</select><button class="lu-add-live" data-ep="${k}">＋ live item</button></div>`:''}
@@ -11466,7 +11479,7 @@ function renderLuBoard(epNums){
     </div>
     <div class="lub-board">
       <div class="lub-col lub-pool">
-        <div class="lub-hd" style="background:#111827"><div class="lub-h1" style="color:#fff">INSERTS</div><div style="font-size:12px;color:#d1d5db;padding:0 12px 8px">Every commission not in an episode yet${poolEdit?' · drag one onto an episode':''}</div></div>
+        <div class="lub-top" style="background:#111827"><div class="lub-hd"><div class="lub-h1" style="color:#fff">INSERTS</div><div style="font-size:12px;color:#d1d5db;padding:0 12px 8px">Every commission not in an episode yet${poolEdit?' · drag one onto an episode':''}</div></div></div>
         <div class="lub-cards" id="lub-pool" data-keep-scroll="1" ${poolEdit?'data-lub-drop="pool"':''}>${poolHtml}</div>
       </div>
       <div class="lub-scroll" id="lub-scroll" data-keep-scroll="1">
@@ -12532,6 +12545,7 @@ function bindApp(){
     if(newRegList&&_tabScroll[tab+'_reglist'])newRegList.scrollTop=_tabScroll[tab+'_reglist'];
     epiAfterRender();
     epJumpToNext(); // menu clicks take this fast path, not render() (v3.10.491)
+    lubEqualise();
   }
   document.getElementById('logout-btn')?.addEventListener('click',()=>signOut(auth));
   document.getElementById('preview-role-sel')?.addEventListener('change',e=>{
