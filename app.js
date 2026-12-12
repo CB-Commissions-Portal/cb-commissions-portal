@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.495';
+const BUILD_VERSION='3.10.496';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -11398,7 +11398,8 @@ function luBoardCard(c,ep,idx,edit,fill){
     +(pc?tag(`✂ ${pc.length} PARTS`,'color:#7c3aed;border:1px solid #c4b5fd'):'')+(c.onHold?tag('ON HOLD','color:#c2410c;border:1px solid #c2410c'):'')
     +(ep&&isRepeatAiring(c,ep)?tag('↺ REPEAT','color:#475569;border:1px solid #94a3b8'):'');
   const lb=t=>`<span class="lub-lb">${t}</span>`;
-  const people=[c.producer&&`${lb('Producer')} ${esc(c.producer)}`,c.presenterVO&&`${lb('Presenter')} ${esc(c.presenterVO)}`].filter(Boolean).join(' · ')||lb(c.isInHouse?'In-house':'No producer yet');
+  const prodLine=c.producer?`${lb('Producer')} ${esc(c.producer)}`:lb(c.isInHouse?'In-house':'No producer yet');
+  const presLine=`${lb('Presenter')} ${c.presenterVO?esc(c.presenterVO):'<span style="color:#6b7280">—</span>'}`;
   const dur=luDurOf(c);
   let note='';
   if(ep&&!isRepeatContent(ep)&&luFinalState(ep)!=='final'&&String(c.broadcastEpisode||'')!==String(ep))
@@ -11406,7 +11407,8 @@ function luBoardCard(c,ep,idx,edit,fill){
   return`<div class="lub-card" ${edit?'draggable="true"':''} data-lub-cn="${esc(cn)}" data-lub-from="${ep?esc(String(ep)):'pool'}" data-lub-idx="${idx}" style="background:${bg}">
     <div class="lub-l1"><span class="lub-num">${esc(cn)}</span><span class="lub-story" title="${esc(c.storyName||'')}">${esc(c.storyName||'')}${tags?` <span class="lub-tags">${tags}</span>`:''}</span>
       <span class="lub-acts"><span class="comm-peek lub-act" data-comm-id="${esc(String(c.id))}" title="Open EDIT COMMISSION">📋 Open</span>${edit&&ep?`<button class="lu-remove-item lub-act" data-ep="${esc(String(ep))}" data-idx="${idx}" data-commnum="${esc(cn)}" title="Take it out of this episode (it goes back to INSERTS)">✕</button>`:''}</span></div>
-    <div class="lub-l2">${people}</div>
+    <div class="lub-l2">${prodLine}</div>
+    <div class="lub-l2">${presLine}</div>
     <div class="lub-l3"><span class="lub-dur ${deliv?'lub-dg':'lub-db'}">${dur?decToMmSs(toDecimalMins(dur)):'--:--'}</span><span class="lub-st ${deliv?'lub-dg':'lub-db'}">${deliv?'DELIVERED':'COMMISSIONED'}</span></div>
     <div class="lub-l4">${lb('Slug')} <span class="lub-slug" style="${confirmed?'':'color:#9a3412;border-color:#ea580c'}">${esc(slug||'—')}</span>${slug?(confirmed?'<span style="color:#166534;font-weight:800;font-size:12px">✓ CONFIRMED</span>':`<span style="color:#9a3412;font-weight:800;font-size:12px">SUGGESTED${edit?` — CLICK <button class="lu-slug-ok lub-tick" data-ep="${esc(String(ep||''))}" data-commnum="${esc(cn)}" title="Confirm this slug">✓</button> TO CONFIRM`:''}</span>`):''}</div>
     ${note?`<div style="font-size:12px;font-weight:900;color:#9a3412;letter-spacing:.3px;margin-top:3px">${note}</div>`:''}
