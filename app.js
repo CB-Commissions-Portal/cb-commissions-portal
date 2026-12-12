@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.487';
+const BUILD_VERSION='3.10.488';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2432,6 +2432,7 @@ function render(){
   const _luScroll=document.getElementById('lu-scroll'),_luScrollTop=_luScroll?_luScroll.scrollTop:0;
   const _cmScroll=document.getElementById('comm-scroll'),_cmScrollTop=_cmScroll?_cmScroll.scrollTop:0;
   const _luSide=document.getElementById('lu-side-scroll'),_luSideTop=_luSide?_luSide.scrollTop:0;
+  const _keepScroll=[...document.querySelectorAll('[data-keep-scroll]')].filter(el=>el.id).map(el=>[el.id,el.scrollTop,el.scrollLeft]);
   // Search boxes get rebuilt on every render (debounced search, or a live update from someone
   // else) — remember if the user was typing in one so the cursor goes straight back.
   const _ae=document.activeElement;
@@ -2469,6 +2470,7 @@ function render(){
   const _luScroll2=document.getElementById('lu-scroll');if(_luScroll2&&_luScrollTop)_luScroll2.scrollTop=_luScrollTop;
   const _cmScroll2=document.getElementById('comm-scroll');if(_cmScroll2&&_cmScrollTop)_cmScroll2.scrollTop=_cmScrollTop;
   const _luSide2=document.getElementById('lu-side-scroll');if(_luSide2&&_luSideTop)_luSide2.scrollTop=_luSideTop;
+  _keepScroll.forEach(([id,t,l])=>{const el=document.getElementById(id);if(el){if(t)el.scrollTop=t;if(l)el.scrollLeft=l;}});
   // Studio Call Sheet list: open at the episode you came from, or the next one to air
   if(csPickJump&&tab==='callsheet'){const l=document.querySelector('.cs-pick-list');if(l){const t=csPickJump==='next'?l.querySelector('[data-cs-next="1"]'):l.querySelector(`.cs-ep-pick[data-ep="${csPickJump}"]`);csPickJump=null;if(t)l.scrollTop+=t.getBoundingClientRect().top-l.getBoundingClientRect().top-16;}}
   epiAfterRender();
@@ -11305,7 +11307,236 @@ function luFinalHtml(ep,canChange){
   return badge+btn;
 }
 function luCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
+// ── Line-Ups BOARD view (v3.10.488) ─────────────────────────────────────────────────────────
+// Stenette's Excel layout: one column per episode (newest on the left), story cards you drag.
+// Same data, same rights and the same plan → FINALISE flow as the Detailed view; nothing new is stored.
+// Board is the default for stenette@ only; everyone can switch. Never on phones.
+let luBoardFuture=4;   // how many upcoming episodes (from next-to-air) show on the left
+let luDrag=null;       // the card being dragged
+function luViewKey(){return 'luView:'+String(currentUser?.email||'').toLowerCase();}
+function luViewNow(){
+  if(isPhone())return'detailed';
+  let v='';try{v=localStorage.getItem(luViewKey())||'';}catch(_e){}
+  return v||(String(currentUser?.email||'').toLowerCase()===LU_FINALISER_EMAIL?'board':'detailed');
+}
+function luViewSwitch(){
+  if(isPhone())return'';
+  const v=luViewNow();
+  const b=(k,l)=>`<button data-lu-view="${k}" style="font-size:14px;font-weight:800;padding:6px 14px;border:none;cursor:pointer;${v===k?'background:#0066CC;color:#fff':'background:#fff;color:#374151'}">${l}</button>`;
+  return`<span style="display:inline-flex;border:1px solid #0066CC;border-radius:6px;overflow:hidden">${b('board','▦ Board')}${b('detailed','☰ Detailed')}</span>`;
+}
+document.addEventListener('click',function luViewClick(e){
+  const b=e.target.closest('[data-lu-view]');if(!b)return;
+  try{localStorage.setItem(luViewKey(),b.dataset.luView);}catch(_e){}
+  render();
+});
+// Can the Line-Up of this episode be changed right now? (same rule as the Detailed view)
+function luColEdit(ep){
+  if(!luCanEdit())return false;
+  const past=epIsPastDate(ep),deliv=!past&&isEpDelivered(ep);
+  if(!past&&!deliv)return true;
+  const unlocked=(past&&getEffectiveRole()==='admin'||deliv&&epDeliveredCan())&&luPastUnlocked.has(String(ep));
+  return unlocked;
+}
+const LUB={blue:'#9DC3E6',green:'#A9D18E',orange:'#F4B183',pink:'#DC6CEB',red:'#F08484',live:'#e5e7eb'};
+function luDurOf(c){return c?(c.deliveredDuration||c.commDuration||''):'';}
+function luBoardCard(c,ep,idx,edit,fill){
+  const cn=String(c.commNum);
+  const deliv=!!c.deliveredDuration;
+  const bg=fill||(c.onHold?LUB.orange:deliv?LUB.green:LUB.blue);
+  const slug=commSlug(c),confirmed=!!cleanSlug(c.scriptSlug);
+  const pc=commParts(c);
+  const tag=(t,st)=>`<span style="font-size:11px;font-weight:800;padding:1px 6px;border-radius:3px;background:#fff;letter-spacing:.4px;white-space:nowrap;${st}">${t}</span>`;
+  const tags=(c.isInHouse?tag('IH','color:#475569;border:1px solid #94a3b8'):'')+(c.isLicensed?tag('LIC','color:#15803d;border:1px solid #86efac'):'')
+    +(pc?tag(`✂ ${pc.length} PARTS`,'color:#7c3aed;border:1px solid #c4b5fd'):'')+(c.onHold?tag('ON HOLD','color:#c2410c;border:1px solid #c2410c'):'')
+    +(ep&&isRepeatAiring(c,ep)?tag('↺ REPEAT','color:#475569;border:1px solid #94a3b8'):'');
+  const lb=t=>`<span class="lub-lb">${t}</span>`;
+  const people=[c.producer&&`${lb('Producer')} ${esc(c.producer)}`,c.presenterVO&&`${lb('Presenter')} ${esc(c.presenterVO)}`].filter(Boolean).join(' · ')||lb(c.isInHouse?'In-house':'No producer yet');
+  const dur=luDurOf(c);
+  let note='';
+  if(ep&&!isRepeatContent(ep)&&luFinalState(ep)!=='final'&&String(c.broadcastEpisode||'')!==String(ep))
+    note=c.broadcastEpisode&&!epIsPastDate(c.broadcastEpisode)?`MOVES FROM EP ${esc(String(c.broadcastEpisode))} WHEN FINALISED`:`JOINS EP ${esc(String(ep))} WHEN FINALISED`;
+  return`<div class="lub-card" ${edit?'draggable="true"':''} data-lub-cn="${esc(cn)}" data-lub-from="${ep?esc(String(ep)):'pool'}" data-lub-idx="${idx}" style="background:${bg}">
+    <div class="lub-l1"><span class="lub-num">${esc(cn)}</span><span class="lub-story">${esc(c.storyName||'')}</span>${tags}
+      <span class="lub-acts"><span class="comm-peek lub-act" data-comm-id="${esc(String(c.id))}" title="Open EDIT COMMISSION">📋 Open</span>${edit&&ep?`<button class="lu-remove-item lub-act" data-ep="${esc(String(ep))}" data-idx="${idx}" data-commnum="${esc(cn)}" title="Take it out of this episode (it goes back to INSERTS)">✕</button>`:''}</span></div>
+    <div class="lub-l2">${people}</div>
+    <div class="lub-l3"><span class="lub-dur ${deliv?'lub-dg':'lub-db'}">${dur?decToMmSs(toDecimalMins(dur)):'--:--'}</span><span class="lub-st ${deliv?'lub-dg':'lub-db'}">${deliv?'DELIVERED':'COMMISSIONED'}</span></div>
+    <div class="lub-l4">${lb('Slug')} <span class="lub-slug" style="${confirmed?'':'color:#9a3412;border-color:#ea580c'}">${esc(slug||'—')}</span>${slug?(confirmed?'<span style="color:#166534;font-weight:800;font-size:12px">✓ CONFIRMED</span>':`<span style="color:#9a3412;font-weight:800;font-size:12px">SUGGESTED${edit?` — CLICK <button class="lu-slug-ok lub-tick" data-ep="${esc(String(ep||''))}" data-commnum="${esc(cn)}" title="Confirm this slug">✓</button> TO CONFIRM`:''}</span>`):''}</div>
+    ${note?`<div style="font-size:12px;font-weight:900;color:#9a3412;letter-spacing:.3px;margin-top:3px">${note}</div>`:''}
+  </div>`;
+}
+function renderLuBoard(epNums){
+  const today=new Date().toISOString().split('T')[0];
+  const all=[...epNums].map(Number).sort((a,b)=>a-b);
+  const future=all.filter(e=>!epIsPastDate(e));
+  const aired=all.filter(e=>epIsPastDate(e)).sort((a,b)=>b-a);
+  const shownFuture=future.slice(0,luBoardFuture).sort((a,b)=>b-a);
+  const moreLeft=future.length-shownFuture.length;
+  const byNum=new Map(comms.filter(c=>!c.decommissioned&&c.commNum).map(c=>[String(c.commNum),c]));
+  // INSERTS: every commission not in any (normal) episode plan
+  const planned=new Set();
+  new Set([...all.map(String),...Object.keys(lineups)]).forEach(k=>{if(isRepeatContent(k))return;getLineupItems(k,true).forEach(i=>{if(!i.liveStudio&&i.commNum)planned.add(String(i.commNum));});});
+  const pool=[...byNum.values()].filter(c=>c.storyName&&!c.prevSeason&&!planned.has(String(c.commNum))&&!(c.broadcastEpisode&&epIsPastDate(c.broadcastEpisode)))
+    .sort((a,b)=>Number(a.commNum)-Number(b.commNum));
+  const poolEdit=luCanEdit();
+  const box=(label,col,arr)=>`<div class="lub-ph" style="background:${col}">${label}<span class="lub-pc">${arr.length}</span></div>${arr.map(c=>luBoardCard(c,null,-1,poolEdit,null)).join('')||'<div class="lub-empty">None</div>'}`;
+  const poolHtml=box('IN PRODUCTION','#2f6fb0',pool.filter(c=>!c.onHold&&!c.deliveredDuration))+box('ON HOLD','#c0601c',pool.filter(c=>c.onHold))+box('DELIVERED','#3f7d20',pool.filter(c=>!c.onHold&&c.deliveredDuration));
+  const col=ep=>{
+    const k=String(ep),past=epIsPastDate(ep),deliv=!past&&isEpDelivered(ep),edit=luColEdit(ep);
+    const nxt=epPhase(ep)==='next';
+    const fill=past?LUB.red:isPreRecordEp(ep)?LUB.pink:null;
+    const items=getLineupItems(ep,true);
+    let tot=0;
+    const cards=items.map((it,idx)=>{
+      if(it.liveStudio){tot+=toDecimalMins(it.liveDuration||'0:00');
+        return`<div class="lub-card lub-live" ${edit?'draggable="true"':''} data-lub-live="1" data-lub-from="${k}" data-lub-idx="${idx}" style="background:${LUB.live}">
+          <div class="lub-l1"><span class="lub-story">LIVE STUDIO</span>${it.liveNote?`<span style="font-size:13px;color:#374151">${esc(it.liveNote)}</span>`:''}<span class="lub-acts">${edit?`<button class="lu-remove-item lub-act" data-ep="${k}" data-idx="${idx}" data-commnum="" title="Remove this live item">✕</button>`:''}</span></div>
+          <div class="lub-l3"><span class="lub-dur" style="color:#374151">${it.liveDuration?decToMmSs(toDecimalMins(it.liveDuration)):'--:--'}</span><span style="font-size:11px;color:#6b7280">change it in ☰ Detailed</span></div></div>`;}
+      const c=byNum.get(String(it.commNum));if(!c)return'';
+      tot+=toDecimalMins(luDurOf(c));
+      return luBoardCard(c,ep,idx,edit,fill);
+    }).join('');
+    const alloc=allocMinsForEp(ep);
+    const totColor=tot<=0?'#9ca3af':isRepeatContent(ep)?'#475569':(tot>alloc?'#dc2626':'#16a34a');
+    const d=resolveDate(ep);
+    let a1='',a2='';try{const a=getStudioAnchors(ep);a1=a.anchor1||'';a2=a.anchor2||'';}catch(_e){}
+    const t=epTypeOf(ep);
+    const unl=luPastUnlocked.has(k);
+    const lockBar=deliv&&luCanEdit()?`<div class="lub-lock">🔒 Delivered — locked ${epDeliveredCan()?`<button class="lu-unlock-past" data-ep="${k}" data-deliv="1">${unl?'🔓 Lock again':'Unlock'}</button>`:''}</div>`
+      :past&&getEffectiveRole()==='admin'?`<div class="lub-lock" style="color:#6b7280">Broadcast — read-only <button class="lu-unlock-past" data-ep="${k}">${unl?'🔓 Lock again':'Unlock'}</button></div>`:'';
+    return`<div class="lub-col${nxt?' lub-next':''}" data-lub-col="${k}">
+      <div class="lub-hd">
+        <div class="lub-h1">${d?d.slice(0,4):''} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</div>
+        <div class="lub-h2" title="Anchors come from the Presenter Calendar / Studio Crew &amp; Schedule">${a1||a2?esc([a1,a2].filter(Boolean).join(' & ')):'<span style="color:#9ca3af;font-weight:500">anchors not set yet</span>'}<span style="margin-left:auto;opacity:.6">🔒</span></div>
+        <div class="lub-h3">${epPhaseChip(ep,11)}${t==='normal'&&isPreRecordEp(ep)?'':epChip(t==='extended'?'★ EXTENDED':'NORMAL',t==='extended'?'yellow':'green')}${epFlagBadges(ep,11)}</div>
+        <div class="lub-h4">${d?fmtDate(d):'No date set'}</div>
+        <div class="lub-h6">${luFinalHtml(ep,edit)}</div>
+        <div class="lub-h5"><span style="font-size:20px;font-weight:900;font-family:monospace;color:${totColor}">Total: ${decToMmSs(tot)}</span> <span style="font-size:12px;font-weight:700;color:#6b7280;font-family:monospace">${isRepeatContent(ep)?'/ Repeat — no paid allocation':`/ Paid Allocation: ${decToMmSs(alloc)}`}</span></div>
+      </div>
+      ${lockBar}
+      <div class="lub-cards" id="lub-cards-${k}" data-keep-scroll="1" ${edit?`data-lub-drop="${k}"`:''}>
+        ${cards||'<div class="lub-empty">No stories yet</div>'}
+        ${edit?`<div class="lub-add"><select class="lu-add-comm" data-ep="${k}"><option value="">＋ add story…</option>${luBoardAddOptions(ep,items,pool)}</select><button class="lu-add-live" data-ep="${k}">＋ live item</button></div>`:''}
+      </div>
+    </div>`;
+  };
+  const legend=[['In production',LUB.blue],['Delivered',LUB.green],['On hold',LUB.orange],['Pre-record episode',LUB.pink],['Aired episode',LUB.red]]
+    .map(([l,c])=>`<span style="display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:#374151"><i style="width:14px;height:14px;border-radius:3px;background:${c};display:inline-block;border:1px solid #0002"></i>${l}</span>`).join('');
+  return`<div class="lub-wrap">
+    <div class="ep-titlebar" style="padding:12px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;gap:16px;flex-shrink:0;flex-wrap:wrap">
+      <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">LINE-UPS · Season ${currentSeason}</h2>
+      ${luViewSwitch()}
+      <span style="display:flex;gap:14px;flex-wrap:wrap">${legend}</span>
+      <span style="flex:1"></span>
+      <a href="lineups-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
+    </div>
+    <div class="lub-board">
+      <div class="lub-col lub-pool">
+        <div class="lub-hd" style="background:#111827"><div class="lub-h1" style="color:#fff">INSERTS</div><div style="font-size:12px;color:#d1d5db;padding:0 12px 8px">Every commission not in an episode yet${poolEdit?' · drag one onto an episode':''}</div></div>
+        <div class="lub-cards" id="lub-pool" data-keep-scroll="1" ${poolEdit?'data-lub-drop="pool"':''}>${poolHtml}</div>
+      </div>
+      <div class="lub-scroll" id="lub-scroll" data-keep-scroll="1">
+        ${moreLeft>0?`<button class="lub-more" title="Show ${Math.min(4,moreLeft)} more episodes further ahead">＋<br>show<br>more<br>episodes</button>`:luBoardFuture>4?`<button class="lub-more lub-less" title="Back to 4 upcoming episodes">−<br>fewer</button>`:''}
+        ${shownFuture.map(col).join('')}${aired.map(col).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+function luBoardAddOptions(ep,items,pool){
+  const used=new Set(items.filter(i=>!i.liveStudio).map(i=>String(i.commNum)));
+  const opt=c=>`<option value="${esc(String(c.commNum))}">${esc(String(c.commNum))} | ${esc(c.storyName)}${c.onHold?' [ON HOLD]':''} (${decToMmSs(toDecimalMins(luDurOf(c)))})</option>`;
+  const active=comms.filter(c=>!c.decommissioned&&c.commNum&&c.storyName&&!used.has(String(c.commNum))).sort((a,b)=>Number(b.commNum)-Number(a.commNum));
+  if(isRepeatContent(ep))return active.map(opt).join('');
+  const poolSet=new Set(pool.map(c=>String(c.commNum)));
+  const grp=(l,a)=>a.length?`<optgroup label="${esc(l)}">${a.map(opt).join('')}</optgroup>`:'';
+  return grp('Not in an episode yet',active.filter(c=>poolSet.has(String(c.commNum))))+grp('In another episode — adding moves it here',active.filter(c=>!poolSet.has(String(c.commNum))&&!c.prevSeason));
+}
+document.addEventListener('click',function lubMore(e){
+  const b=e.target.closest('.lub-more');if(!b)return;
+  luBoardFuture=b.classList.contains('lub-less')?4:luBoardFuture+4;render();
+});
+// Put a story into an episode plan at a position (from INSERTS or from another episode)
+function luPlaceComm(ep,cn,pos){
+  ep=String(ep);cn=String(cn);
+  const ac=comms.find(c=>String(c.commNum)===cn&&!c.decommissioned);if(!ac)return false;
+  if(!isRepeatContent(ep)&&!luConfirmMove(ac,ep))return false;
+  const was=isRepeatContent(ep)?'':luDraftEpOf(ac,ep);
+  luEnsureFinal(ep);
+  const lu=lineups[ep];
+  const list=getLineupItems(ep,true).filter(i=>i.liveStudio||String(i.commNum)!==cn);
+  list.splice(Math.max(0,Math.min(pos,list.length)),0,{commNum:cn,liveStudio:false});
+  lu.items=list;lu.excluded=(lu.excluded||[]).map(String).filter(x=>x!==cn);
+  saveLineup(ep,lu);
+  if(!isRepeatContent(ep)){luMoveCommToEp(ac,ep);if(was)showToast(`${ac.storyName||cn} moved from EP ${was} to EP ${ep}`);}
+  else if(String(ac.broadcastEpisode||'')!==ep)showToast(`${cn} added to EP ${ep} as a repeat`);
+  return true;
+}
+function luReorder(ep,from,to){
+  ep=String(ep);luEnsureFinal(ep);
+  const list=getLineupItems(ep,true);if(from<0||from>=list.length)return;
+  const [it]=list.splice(from,1);list.splice(Math.max(0,Math.min(to,list.length)),0,it);
+  lineups[ep].items=list;saveLineup(ep,lineups[ep]);
+}
+// Take a story out of an episode plan (same as ✕ in the Detailed view)
+function luTakeOut(ep,cn){
+  ep=String(ep);cn=String(cn);
+  const c=comms.find(x=>String(x.commNum)===cn);
+  if(c&&!isRepeatContent(ep)&&!confirm(`Remove "${c.storyName||cn}" from EP ${ep}?\n\nIt goes back to the stories not in an episode. Click FINALISE for the rest of the portal to see the change.`))return false;
+  luEnsureFinal(ep);const lu=lineups[ep];
+  lu.items=(lu.items||[]).filter(i=>String(i.commNum||'')!==cn);
+  lu.excluded=[...new Set([...(lu.excluded||[]).map(String),cn])];
+  saveLineup(ep,lu);return true;
+}
+function lubClearMark(){document.querySelectorAll('.lub-drop-mark').forEach(x=>x.remove());document.querySelectorAll('.lub-over').forEach(x=>x.classList.remove('lub-over'));}
+function lubZoneOk(zone){
+  if(!luDrag||!zone)return false;
+  const to=zone.dataset.lubDrop;
+  if(luDrag.live)return to===luDrag.from;            // live items only move within their episode
+  if(to==='pool')return luDrag.from!=='pool';
+  return true;
+}
+function lubPos(zone,y){
+  const cards=[...zone.querySelectorAll(':scope > .lub-card')].filter(c=>!c.classList.contains('lub-dragging'));
+  let i=0;for(;i<cards.length;i++){const r=cards[i].getBoundingClientRect();if(y<r.top+r.height/2)break;}
+  return{i,before:cards[i]||null};
+}
+document.addEventListener('dragstart',function lubDragStart(e){
+  const card=e.target.closest&&e.target.closest('.lub-card[draggable="true"]');if(!card)return;
+  luDrag={cn:card.dataset.lubCn||'',from:card.dataset.lubFrom,idx:Number(card.dataset.lubIdx),live:!!card.dataset.lubLive};
+  try{e.dataTransfer.setData('text/plain',luDrag.cn||'live');e.dataTransfer.effectAllowed='move';}catch(_e){}
+  setTimeout(()=>card.classList.add('lub-dragging'),0);
+});
+document.addEventListener('dragover',function lubDragOver(e){
+  if(!luDrag)return;
+  const zone=e.target.closest&&e.target.closest('[data-lub-drop]');
+  lubClearMark();
+  if(!lubZoneOk(zone))return;
+  e.preventDefault();try{e.dataTransfer.dropEffect='move';}catch(_e){}
+  if(zone.dataset.lubDrop==='pool'){zone.classList.add('lub-over');return;}
+  const {before}=lubPos(zone,e.clientY);
+  const m=document.createElement('div');m.className='lub-drop-mark';m.textContent='drop here';
+  zone.insertBefore(m,before||zone.querySelector(':scope > .lub-add'));
+});
+document.addEventListener('drop',function lubDrop(e){
+  if(!luDrag)return;
+  const zone=e.target.closest&&e.target.closest('[data-lub-drop]');
+  const d=luDrag;
+  if(!lubZoneOk(zone)){lubClearMark();return;}
+  e.preventDefault();
+  const to=zone.dataset.lubDrop;
+  const {i}=lubPos(zone,e.clientY);
+  lubClearMark();luDrag=null;
+  let changed=false;
+  if(to==='pool')changed=luTakeOut(d.from,d.cn);
+  else if(d.from===to){const to2=i;if(to2!==d.idx){luReorder(to,d.idx,to2);changed=true;}}
+  else changed=luPlaceComm(to,d.cn,i);
+  if(changed)luFlushFields();
+  render();
+});
+document.addEventListener('dragend',function lubDragEnd(){luDrag=null;lubClearMark();document.querySelectorAll('.lub-dragging').forEach(x=>x.classList.remove('lub-dragging'));});
+
 function renderLineups(epNums){
+  if(luViewNow()==='board')return renderLuBoard(epNums);
   const role=getEffectiveRole();
   const canEdit=luCanEdit();
   const today=new Date().toISOString().split('T')[0];
@@ -11534,7 +11765,7 @@ function renderLineups(epNums){
   return`<div style="display:flex;gap:0;height:100%;overflow:hidden">
     <div style="flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden">
       <div class="ep-titlebar" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
-        <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">LINE-UPS · Season ${currentSeason}</h2>
+        <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0;display:flex;align-items:center;gap:16px">LINE-UPS · Season ${currentSeason} ${luViewSwitch()}</h2>
         <div style="display:flex;align-items:center;gap:12px">
           <span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · ✓ = delivered duration</span>
           <a href="lineups-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>

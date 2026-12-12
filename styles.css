@@ -435,3 +435,55 @@ input[type="date"]{cursor:pointer}
 :root[data-theme="dark"] .tr-status-btn[data-status="approved"].is-active{background:#2563eb!important;border-color:#93c5fd!important;color:#fff!important}
 :root[data-theme="dark"] .tr-status-btn[data-status="inprogress"].is-active{background:#dc2626!important;border-color:#fca5a5!important;color:#fff!important}
 :root[data-theme="dark"] .tr-status-btn:not(.is-active){background:transparent!important}
+/* ── Line-Ups Board (v3.10.488) — computer only (Board never shows on phones) ── */
+.lub-wrap{display:flex;flex-direction:column;height:100%;overflow:hidden}
+.lub-board{flex:1;min-height:0;display:flex;padding:12px 0 0 12px;gap:12px;overflow:hidden}
+.lub-scroll{flex:1;min-width:0;display:flex;overflow-x:auto;overflow-y:hidden;padding-bottom:6px}
+.lub-col{width:360px;flex-shrink:0;display:flex;flex-direction:column;background:#fff;border:1px solid #111827;border-left:none;min-height:0}
+.lub-scroll>.lub-col:first-of-type,.lub-more+.lub-col{border-left:1px solid #111827}
+.lub-pool{width:350px;border-left:1px solid #111827}
+.lub-col.lub-next{outline:3px solid #dc2626;outline-offset:-3px}
+.lub-hd{flex-shrink:0;border-bottom:2px solid #111827}
+.lub-h1{font-size:17px;font-weight:900;color:#111827;padding:8px 12px 6px}
+.lub-h2{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:#111827;padding:5px 12px;border-top:1px solid #d1d5db}
+.lub-h3{display:flex;flex-wrap:wrap;gap:5px;padding:6px 12px;border-top:1px solid #d1d5db;min-height:24px}
+.lub-h4{font-size:14px;font-weight:600;color:#374151;padding:5px 12px;border-top:1px solid #d1d5db}
+.lub-h6{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 12px;border-top:1px solid #d1d5db;min-height:28px}
+.lub-h5{padding:6px 12px;border-top:1px solid #d1d5db}
+.lub-lock{flex-shrink:0;font-size:13px;font-weight:800;color:#7c3aed;padding:6px 12px;border-bottom:1px solid #d1d5db;display:flex;gap:8px;align-items:center}
+.lub-lock button{font-size:12px;font-weight:800;padding:2px 9px;border-radius:4px;border:1px solid #d1d5db;background:#fff;color:#374151;cursor:pointer}
+.lub-cards{flex:1;min-height:0;overflow-y:auto}
+.lub-card{padding:9px 12px;border-bottom:1px solid #0003;position:relative;color:#111827}
+.lub-card[draggable="true"]{cursor:grab}
+.lub-card[draggable="true"]:hover{outline:3px solid #0066CC;outline-offset:-3px}
+.lub-dragging{opacity:.35}
+.lub-l1{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lub-num{font-family:monospace;font-size:16px;font-weight:900}
+.lub-story{font-size:16px;font-weight:800}
+.lub-acts{margin-left:auto;display:none;gap:6px}
+.lub-card:hover .lub-acts{display:inline-flex}
+.lub-act{font-size:12px;font-weight:800;color:#0066CC;background:#fff;border:1px solid #0066CC;border-radius:4px;padding:1px 7px;cursor:pointer;line-height:1.5}
+.lub-l2{font-size:14px;margin-top:3px}
+.lub-l3{display:flex;align-items:center;gap:10px;margin-top:4px}
+.lub-dur{font-family:monospace;font-size:18px;font-weight:900;padding-left:8px}
+.lub-st{font-size:11px;font-weight:800;letter-spacing:.5px;border:1.5px solid;border-radius:3px;padding:0 6px;background:#fff}
+.lub-l4{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.lub-slug{font-family:monospace;font-size:13px;font-weight:800;background:#fff;border:1px solid #111827;border-radius:2px;padding:0 5px}
+.lub-tick{font-size:12px;font-weight:900;background:#fff;border:1px solid #9a3412;color:#9a3412;border-radius:3px;padding:0 5px;cursor:pointer}
+.lub-empty{padding:14px 12px;color:#9ca3af;font-style:italic;font-size:14px}
+.lub-add{display:flex;gap:6px;padding:10px 12px}
+.lub-add select{flex:1;min-width:0;font-size:14px;padding:6px 8px;border:1px solid #d1dae8;border-radius:5px;background:#f9fafb;color:#0066CC;font-weight:700}
+.lub-add button{font-size:13px;font-weight:800;color:#0066CC;background:#fff;border:1px solid #93c5fd;border-radius:5px;padding:4px 10px;cursor:pointer;white-space:nowrap}
+.lub-ph{position:sticky;top:0;z-index:2;font-size:14px;font-weight:900;letter-spacing:.6px;padding:7px 12px;color:#fff;display:flex;justify-content:space-between;align-items:center}
+.lub-pc{background:#fff;color:#111;border-radius:10px;padding:0 8px;font-size:13px}
+.lub-more{width:52px;flex-shrink:0;margin:0 12px 0 0;border:2px dashed #93c5fd;border-radius:8px;color:#0066CC;font-weight:800;font-size:12px;line-height:1.5;background:#eff6ff;cursor:pointer}
+.lub-drop-mark{height:44px;margin:4px 8px;border:3px dashed #0066CC;border-radius:6px;background:#eff6ff;color:#0066CC;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center}
+.lub-over{outline:4px dashed #0066CC;outline-offset:-4px;background:#eff6ff}
+.lub-dg{color:#166534;border-color:#166534}.lub-db{color:#1d4ed8;border-color:#1d4ed8}
+/* dark mode (beta): story cards keep their light colours, so their text stays dark */
+:root[data-theme="dark"] .lub-card{color:#111827}
+:root[data-theme="dark"] .lub-card [style]{color:inherit!important}
+:root[data-theme="dark"] .lub-card .lub-dg{color:#166534!important}:root[data-theme="dark"] .lub-card .lub-db{color:#1d4ed8!important}
+:root[data-theme="dark"] .lub-col:not(.lub-pool) .lub-hd,:root[data-theme="dark"] .lub-col{color:#111827}
+.lub-lb{font-size:11px;font-weight:700;color:#4b5563;text-transform:uppercase;letter-spacing:.4px}
+:root[data-theme="dark"] .lub-card .lub-lb{color:#374151!important}
