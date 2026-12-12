@@ -189,7 +189,7 @@ const EP_CHIP='font-size:12px;font-weight:800;padding:3px 9px;border-radius:3px;
 function epChip(t,kind){const k={green:'background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0',amber:'background:#fff7ed;color:#b45309;border:1px solid #fcd34d',red:'background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5',grey:'background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0',blue:'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe',purple:'background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd',yellow:'background:#fef3c7;color:#b45309;border:1px solid #fde68a'}[kind]||'';return`<span style="${EP_CHIP};${k}">${t}</span>`;}
 function epCardStyle(ep){const P=epPal(ep);return`background:${P.card};border:1px solid ${P.border};border-radius:10px;margin-bottom:12px;overflow:hidden`;}
 function epTitleBar(title,right=''){
-  return`<div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
+  return`<div class="ep-titlebar" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
     <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">${title}</h2>
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">${right}</div></div>`;
 }
@@ -280,7 +280,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.482';
+const BUILD_VERSION='3.10.483';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -2699,7 +2699,8 @@ function renderApp(){
 </div>
 <div class="app">
   <div class="topbar no-print">
-    <img src="${BAKED_CB_LOGO}" style="height:24px;width:auto;object-fit:contain;margin-right:4px">
+    <button class="mob-menu-btn" id="mob-menu-btn" title="Menu" aria-label="Menu">☰</button>
+    <img class="topbar-logo" src="${BAKED_CB_LOGO}" style="height:24px;width:auto;object-fit:contain;margin-right:4px">
     <div class="logo-sep">|</div>
     <div class="logo-sub">Carte Blanche Production Portal</div>
     <select id="season-sel" style="background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;padding:4px 10px;border-radius:6px;font-size:14px;font-weight:700;cursor:pointer;margin-left:8px;font-family:var(--font-main)">
@@ -2734,6 +2735,7 @@ function renderApp(){
   </div>
   <div class="app-body">
     ${renderSidebar()}
+    <div class="mob-nav-backdrop" id="mob-nav-backdrop"></div>
     <div class="main-area">
       ${getEffectiveRole()!=='afm'&&getEffectiveRole()!=='transcripts'?`<div class="ticker no-print">
     <div class="t-item" title="Total insert minutes contracted for the season."><div class="t-lbl">Contracted Mins</div>${currentRole==='admin'&&!previewRole?`<input class="t-inp" type="number" id="contracted-input" tabindex="-1" value="${contracted}">`:`<div class="t-val c">${contracted}</div>`}</div>
@@ -2890,6 +2892,28 @@ function commRowHtml(c){
 <td>${ci('presenterVO')}</td>
 <td style="text-align:right;padding-right:8px"><button class="comm-edit-btn btn" data-id="${c.id}" title="Open EDIT COMMISSION" style="font-size:13px;padding:5px 11px;border-color:#93c5fd;color:#0066CC;font-weight:700;white-space:nowrap;background:#fff">✎ Edit</button></td>
 </tr>`;}
+// Phone layout (v3.10.483): same media test as mobile.css in index.html. Only phones/tablets with a
+// touch screen get the phone versions; a computer never does, however narrow or zoomed the window.
+const PHONE_MQ=window.matchMedia('(max-width:950px) and (pointer:coarse)');
+function isPhone(){return PHONE_MQ.matches;}
+try{PHONE_MQ.addEventListener('change',()=>{if(typeof render==='function')render();});}catch(_e){}
+// Commission List on a phone: one card per commission; tap it to open EDIT COMMISSION.
+function commCardHtml(c){
+  const [k]=commStatusOf(c);
+  const dd=c.deliveryDate?new Date(c.deliveryDate+'T00:00:00Z').toLocaleDateString('en-ZA',{day:'2-digit',month:'short',year:'2-digit'}):'—';
+  const kv=(l,v)=>`<span class="mcc-kv"><span class="mcc-l">${l}</span> ${v}</span>`;
+  const tag=(t,st)=>`<span class="mcc-tag" style="${st}">${t}</span>`;
+  const tags=[c.isInHouse?tag('IH','background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe'):'',c.isLicensed?tag('LICENSED','background:#dcfce7;color:#15803d;border-color:#86efac'):'',
+    luEpOf(c)&&isEpFinalised(c.broadcastEpisode)?tag('FINALISED','background:#dcfce7;color:#15803d;border-color:#86efac'):'',c.prevSeason?tag('PREV SEASON','background:#f3f4f6;color:#4b5563;border-color:#d1d5db'):'',c.portal?tag('ON PORTAL','background:#f3f4f6;color:#4b5563;border-color:#d1d5db'):''].join('');
+  return`<div class="mcc mcc-${k} comm-peek" data-comm-id="${esc(String(c.id))}">
+    <div class="mcc-top"><span class="mcc-num">${esc(String(c.commNum||'—'))}</span>${c.shortName?`<span class="mcc-code">${esc(c.shortName)}</span>`:''}<span style="flex:1"></span>${commStatusBadge(c)}</div>
+    <div class="mcc-name">${esc(c.storyName||'No story name yet')}</div>
+    <div class="mcc-row">${commEpBadge(c)}${kv('Delivery',esc(dd))}</div>
+    <div class="mcc-row">${kv('Commissioned',esc(c.commDuration||'—'))}${kv('Delivered',esc(c.deliveredDuration||'—'))}${c.isInHouse?'':kv('Paid',esc(c.paidDuration||'—'))}</div>
+    ${c.producer||c.presenterVO?`<div class="mcc-row">${c.producer?kv('Producer',esc(c.producer)):''}${c.presenterVO?kv('Presenter',esc(c.presenterVO)):''}</div>`:''}
+    ${tags?`<div class="mcc-row">${tags}</div>`:''}
+  </div>`;
+}
 function commFilterBar(){
   const role=getEffectiveRole();
   const f=[['all','All'],['ready','Ready for Payment'],['paid','Paid'],['unpaid','Not Yet Paid'],['portal','On Portal'],['hold','On Hold'],['inhouse','In-House'],['decom','Decommissioned']];
@@ -2927,7 +2951,7 @@ function renderCommList(epNums,nextEp){
         cnt('ready')?epChip(cnt('ready')+' READY FOR PAYMENT','blue'):'',
         cnt('pending')?epChip(cnt('pending')+' PENDING','amber'):'',
         cnt('hold')?epChip(cnt('hold')+' ON HOLD','red'):''].join('');
-      const tbl=`<div class="comm-ep-body" style="${open?'':'display:none'}"><div style="overflow-x:auto"><table class="comm-tbl">${commTheadHtml()}<tbody>${g.rows.map(commRowHtml).join('')}</tbody></table></div></div>`;
+      const tbl=`<div class="comm-ep-body" style="${open?'':'display:none'}">${isPhone()?`<div class="mcc-list">${g.rows.map(commCardHtml).join('')}</div>`:`<div style="overflow-x:auto"><table class="comm-tbl">${commTheadHtml()}<tbody>${g.rows.map(commRowHtml).join('')}</tbody></table></div>`}</div>`;
       if(g.key==='none')return`<div data-comm-ep-block="none" style="background:var(--surface);border:1px dashed #94a3b8;border-radius:10px;margin-bottom:12px;overflow:hidden">
         <div class="comm-ep-head" data-comm-ep="none" title="Click to expand / collapse" style="cursor:pointer;user-select:none;background:#f8fafc;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <span class="comm-ep-chev" style="font-size:16px;color:#475569">${open?'▼':'▶'}</span>
@@ -2936,7 +2960,8 @@ function renderCommList(epNums,nextEp){
         ${epHeadHtml(g.key,{attrs:`class="comm-ep-head" data-comm-ep="${g.key}"`,open,chevClass:'comm-ep-chev',line2:chips})}${tbl}</div>`;
     }).join('')||`<div style="padding:40px;text-align:center;color:#9ca3af">No commissions match.</div>`;
   }else{
-    body=`<table class="comm-tbl">${commTheadHtml()}<tbody>${filtered.map(commRowHtml).join('')}</tbody></table>`;
+    body=isPhone()?`<div class="mcc-list">${filtered.map(commCardHtml).join('')||'<div style="padding:40px;text-align:center;color:#9ca3af">No commissions match.</div>'}</div>`
+      :`<table class="comm-tbl">${commTheadHtml()}<tbody>${filtered.map(commRowHtml).join('')}</tbody></table>`;
   }
   return`
 ${epTitleBar(`COMMISSION LIST · Season ${currentSeason}`,`<span class="count-lbl" style="font-size:13px;color:#9ca3af">${filtered.length} shown</span>${viewSw}`)}
@@ -3355,7 +3380,7 @@ function renderEpisodes(epNums,paid,remaining){
   const episodes=epNums.map(n=>({ep:n,date:resolveDate(n),stories:getLineupOrderedComms(n)})) /* Line-Ups is the only source (v3.10.463) */;
 
   return`<div class="ep-wrap">
-<div class="ep-reg-header no-print" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5">
+<div class="ep-reg-header ep-titlebar no-print" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
     <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">EPISODE REGISTER · Season ${currentSeason}</h2>
     <span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · click an episode to see its stories</span>
@@ -3395,8 +3420,8 @@ ${episodes.map(({ep,date,stories})=>{
   const onAir=(settings.epOnAir||{})[k];
   const tb='font-size:13px;padding:4px 10px';
   return`<div class="ep-card" style="background:${P.card};border:1px solid ${P.border};border-radius:10px;margin-bottom:12px;overflow:hidden;box-shadow:none">
-<div data-ep-toggle="${ep}" title="${isExpEp?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${P.head};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
-  <div style="min-width:0;flex:1">
+<div class="er-head" data-ep-toggle="${ep}" title="${isExpEp?'Click to collapse':'Click to expand'}" style="cursor:pointer;user-select:none;background:${P.head};padding:14px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+  <div class="er-l" style="min-width:0;flex:1">
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <span class="no-print" style="font-size:16px;color:${accent}">${isExpEp?'▼':'▶'}</span>
       <span style="font-size:20px;font-weight:900;color:${accent};font-family:monospace;white-space:nowrap">${date?date.slice(0,4):'2026'} | S${currentSeason} EP ${String(ep).padStart(2,'0')}</span>
@@ -7242,13 +7267,13 @@ function renderPresenterCalendar(){
   }).join('');
 
   return`<div class="ep-wrap" style="overflow-x:auto;overflow-y:hidden;padding:0;display:flex;flex-direction:column">
-    <div style="padding:14px 20px;background:#f8fafc;position:sticky;left:0;border-bottom:1px solid #d1dae8;z-index:8;flex-shrink:0">
+    <div class="pc-top" style="padding:14px 20px;background:#f8fafc;position:sticky;left:0;border-bottom:1px solid #d1dae8;z-index:8;flex-shrink:0">
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
         <div>
           <div style="font-size:20px;font-weight:900;color:#111827">Presenter Calendar</div>
           <div style="font-size:13px;color:#6b7280;margin-top:2px">18 Jan 2026 — ${presCalFmt(PRES_CAL_END)}</div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div class="pc-nav" style="display:flex;gap:8px;align-items:center">
           <button id="prescal-prev" class="btn" style="font-size:15px;padding:8px 16px" title="Jump to the previous month">◀ Prev</button>
           <span id="prescal-cur-month" style="font-size:18px;font-weight:800;color:#111827;min-width:160px;text-align:center">${Object.keys(months)[presCalViewMonth]}</span>
           <button id="prescal-next" class="btn" style="font-size:15px;padding:8px 16px" title="Jump to the next month">Next ▶</button>
@@ -7257,7 +7282,7 @@ function renderPresenterCalendar(){
           ${presCalCanExport()?`<button id="prescal-export" class="btn" style="font-size:15px;padding:8px 16px;margin-left:8px">⬇ Export Studio</button><button id="prescal-shift-studio" class="btn" style="font-size:15px;padding:8px 16px">⬇ Studio Shift Summary</button><button id="prescal-shift" class="btn" style="font-size:15px;padding:8px 16px">⬇ Presenter Commission Audit</button>`:''}
         </div>
       </div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
+      <div class="pc-legend" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
         <span style="display:flex;align-items:center;gap:6px;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;padding:6px 12px;font-size:14px;color:#6b7280"><span style="width:12px;height:12px;background:#eef2ff;display:inline-block;border-radius:3px;flex-shrink:0"></span>Weekend</span>
         <span style="display:flex;align-items:center;gap:6px;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;padding:6px 12px;font-size:14px;color:#e3b341"><span style="width:12px;height:12px;background:#fff7ed;display:inline-block;border-radius:3px;flex-shrink:0"></span>Public Holiday</span>
         <span style="display:flex;align-items:center;gap:6px;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;padding:6px 12px;font-size:14px;color:#f85149"><span style="width:12px;height:12px;background:#fff1f2;display:inline-block;border-radius:3px;flex-shrink:0"></span>Not Available</span>
@@ -11277,7 +11302,7 @@ function renderLineups(epNums){
           <span style="font-size:13px;font-weight:800;color:#b91c1c">⚠ ${cAll.broadcastEpisode?`This story is allocated to EP ${esc(String(cAll.broadcastEpisode))}`:'This story is not allocated to any episode'} — not to EP ${esc(String(ep))}.</span>
           ${rowEdit?`<button class="lu-claim" data-ep="${ep}" data-commnum="${esc(String(item.commNum))}" style="font-size:12px;font-weight:800;padding:4px 10px;border-radius:4px;border:1px solid #b91c1c;background:#fff;color:#b91c1c;cursor:pointer">Allocate to EP ${esc(String(ep))}</button>`:''}
         </div>`:'';
-        itemsHtml+=`<div style="${rowBg};padding:14px 18px;border-radius:6px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        itemsHtml+=`<div class="lu-row" style="${rowBg};padding:14px 18px;border-radius:6px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           ${rowEdit?`<div style="display:flex;flex-direction:column;gap:1px;align-items:center;flex-shrink:0">
             <button class="lu-move-up" data-ep="${ep}" data-idx="${idx}" ${idx===0?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===0?'default':'pointer'};font-size:11px;line-height:1;border-radius:3px 3px 0 0;padding:0;opacity:${idx===0?'.3':'1'}" title="Move up">▲</button>
             <button class="lu-move-dn" data-ep="${ep}" data-idx="${idx}" ${idx===items.length-1?'disabled':''} style="background:#fef9c3;border:1px solid #fcd34d;color:#e3b341;width:22px;height:16px;cursor:${idx===items.length-1?'default':'pointer'};font-size:11px;line-height:1;border-radius:0 0 3px 3px;padding:0;opacity:${idx===items.length-1?'.3':'1'}" title="Move down">▼</button>
@@ -11319,7 +11344,7 @@ function renderLineups(epNums){
         </div>
         <span style="font-size:18px;font-weight:800;color:${totColor};font-family:monospace">Total: ${decToMmSs(tot)} <span style="font-size:13px;font-weight:600;color:#9ca3af">${isRepeatContent(ep)?'/ Repeat content — no paid allocation':`/ Paid Allocation: ${decToMmSs(epAlloc)}`}</span></span>
       </div>
-      <div class="lu-ep-body" style="display:${collapsed?'none':'block'}"><div style="padding:16px 22px;border-bottom:1px solid ${P.border};display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
+      <div class="lu-ep-body" style="display:${collapsed?'none':'block'}"><div class="lu-people" style="padding:16px 22px;border-bottom:1px solid ${P.border};display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
         <div>
           <div style="font-size:13px;font-weight:700;color:#6b7280;text-transform:uppercase;margin-bottom:6px">Director</div>
           ${canEdit
@@ -11397,7 +11422,7 @@ function renderLineups(epNums){
 
   return`<div style="display:flex;gap:0;height:100%;overflow:hidden">
     <div style="flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden">
-      <div style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
+      <div class="ep-titlebar" style="padding:14px 24px;background:#f8fafc;border-bottom:2px solid #e8edf5;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;flex-wrap:wrap;gap:10px">
         <h2 style="font-size:22px;font-weight:900;color:#111827;margin:0">LINE-UPS · Season ${currentSeason}</h2>
         <div style="display:flex;align-items:center;gap:12px">
           <span style="font-size:13px;color:#9ca3af">🟢 aired · 🔴 next to air · 🔵 still to come · ✓ = delivered duration</span>
@@ -11406,15 +11431,18 @@ function renderLineups(epNums){
       </div>
       <div id="lu-scroll" style="flex:1;overflow-y:auto;padding:16px 8px 16px 16px">
         ${epsHtml}
+        ${isPhone()?`<div class="lu-side-phone"><div style="background:#f8fafc;border:1px solid #e8edf5;border-radius:8px;padding:16px">
+          <div style="font-size:13px;font-weight:800;color:#e3b341;text-transform:uppercase;letter-spacing:.6px;margin-bottom:14px;border-bottom:1px solid #d1dae8;padding-bottom:10px">Inserts in Production</div>
+          ${sideHtml}</div>${holdHtml}</div>`:''}
       </div>
     </div>
-    <div id="lu-side-scroll" style="width:280px;flex-shrink:0;padding:16px 16px 16px 0;overflow-y:auto;height:100%">
+    ${isPhone()?'':`<div id="lu-side-scroll" style="width:280px;flex-shrink:0;padding:16px 16px 16px 0;overflow-y:auto;height:100%">
       <div style="background:#f8fafc;border:1px solid #e8edf5;border-radius:8px;padding:16px">
         <div style="font-size:13px;font-weight:800;color:#e3b341;text-transform:uppercase;letter-spacing:.6px;margin-bottom:14px;border-bottom:1px solid #d1dae8;padding-bottom:10px">Inserts in Production</div>
         ${sideHtml}
       </div>
       ${holdHtml}
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -11766,7 +11794,7 @@ function renderModals(epNums,nextEp){
       </div>`;
       const _rptIntro=`<div style="font-size:12px;color:#9ca3af;margin:-4px 0 10px">Paid and counted once${_ep?' in EP '+esc(_ep):''}; also shows in the Line-Up, Music Cue Sheets, Transcripts and credits of the ticked episode(s).</div>`;
       out+=`<div class="modal-overlay" id="cem-overlay"><div class="modal" style="width:1240px;max-width:96vw;max-height:94vh;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:14px">
-        <div style="padding:18px 26px;border-bottom:1px solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-shrink:0;background:#fff">
+        <div class="cem-head" style="padding:18px 26px;border-bottom:1px solid #e2e8f0;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-shrink:0;background:#fff">
           <div style="min-width:0">
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
               <span style="font-family:'JetBrains Mono',monospace;font-size:17px;font-weight:800;color:#0066CC;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px">${esc(String(_c.commNum||'—'))}</span>
@@ -11782,7 +11810,7 @@ function renderModals(epNums,nextEp){
             <button id="cem-close" class="btn" style="font-size:14px;padding:7px 14px">✕ Close</button>
           </div>
         </div>
-        <div style="overflow-y:auto;flex:1;padding:16px 26px;background:#f1f5f9">
+        <div class="cem-body" style="overflow-y:auto;flex:1;padding:16px 26px;background:#f1f5f9">
           <div style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start">
             <div style="display:flex;flex-direction:column;gap:14px">
               ${_card('Durations',_durHtml)}
@@ -11797,7 +11825,7 @@ function renderModals(epNums,nextEp){
             </div>
           </div>
         </div>
-        <div style="padding:14px 26px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:12px;flex-shrink:0;background:#fff">
+        <div class="cem-foot" style="padding:14px 26px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:12px;flex-shrink:0;background:#fff">
           ${currentRole==='admin'&&!previewRole&&!_c.decommissioned?`<button id="cem-delete-comm" class="btn" style="border-color:#f85149;color:#f85149;font-size:13px;padding:6px 12px" title="Permanently delete commission">🗑 Delete Commission</button>`:''}
           <span style="margin-left:auto;font-size:13px;color:#9ca3af">Changes are kept when you click Save</span>
           <button id="cem-close-2" class="btn" style="font-size:15px;padding:8px 20px">Close</button>
@@ -17552,6 +17580,13 @@ document.addEventListener('click',function epToggleHandler(e){
   render();
 });
 
+// Phone layout (v3.10.483): ☰ opens the menu as a drawer; choosing a page or tapping outside closes it.
+// The class sits on <html> so it survives render(). mobile.css only loads on touch screens.
+document.addEventListener('click',function mobNavClick(e){
+  const h=document.documentElement;
+  if(e.target.closest('#mob-menu-btn')){h.classList.toggle('mob-nav-open');return;}
+  if(h.classList.contains('mob-nav-open')&&(e.target.closest('#mob-nav-backdrop')||e.target.closest('.sidebar [data-tab]')))h.classList.remove('mob-nav-open');
+});
 async function boot(){
   // Try stored config first, fall back to baked-in config
   let cfg=getCfg();

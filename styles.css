@@ -42,6 +42,9 @@ input,select,textarea,button{font-family:var(--font-main)}
 .sync-dot.offline{background:#f87171}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
 
+/* Phone-only pieces (shown by mobile.css, which loads on touch screens only) */
+.mob-menu-btn,.mob-nav-backdrop{display:none}
+
 /* ── SIDEBAR + MAIN LAYOUT ──────────────────────────────────────── */
 .app-body{display:flex;height:calc(100vh - 52px);overflow:hidden}
 .sidebar{width:220px;background:var(--chrome);display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto;overflow-x:hidden}
