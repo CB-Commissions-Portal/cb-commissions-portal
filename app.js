@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.498';
+const BUILD_VERSION='3.10.499';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3283,7 +3283,7 @@ function epiCommNumFld(k,st,can){
   const found=v&&comms.some(c=>!c.decommissioned&&String(c.commNum).trim()===v);
   const mark=v?(found?'<span title="This commission number is in the Commission List" style="color:#16a34a;font-weight:800">✓ in Commission List</span>':'<span title="No commission with this number in the Commission List" style="color:#b45309;font-weight:800">⚠ not found</span>'):'<span style="color:#9ca3af">portal only — not exported</span>';
   return`<div style="min-width:0;position:relative"><span style="${EPI_LAB}">Commission #</span>${can
-    ?`<input class="epi-f epi-st epi-cn-inp" data-ep="${k}" data-id="${esc(st.id)}" data-field="commNum" data-key="${k}|${esc(st.id)}|commNum" value="${esc(v)}" placeholder="Search…" autocomplete="off" title="Type a number or part of the story name, then pick it from the list. Portal only — not exported; the story name stays as typed." style="${EPI_BOX};font-family:monospace;font-weight:700">`
+    ?`<input class="epi-f epi-st epi-cn-inp" data-ep="${k}" data-id="${esc(st.id)}" data-field="commNum" data-key="${k}|${esc(st.id)}|commNum" value="${esc(v)}" placeholder="Story name or #…" autocomplete="off" title="Type a number or part of the story name, then pick it from the list. Portal only — not exported; the story name stays as typed." style="${EPI_BOX};font-family:monospace;font-weight:700">`
     :`<div style="font-size:15px;color:#111827;font-family:monospace;font-weight:700">${esc(v||'—')}</div>`}<div class="epi-cn-mark" style="font-size:11px;margin-top:3px;white-space:nowrap">${mark}</div></div>`;
 }
 // ── Commission # search (v3.10.498): own dropdown (Safari ignores <datalist>). Shows this episode's
