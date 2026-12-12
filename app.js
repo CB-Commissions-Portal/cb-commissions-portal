@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.491';
+const BUILD_VERSION='3.10.492';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -1509,12 +1509,16 @@ function luCanFinalise(){return getEffectiveRole()==='admin'||String(currentUser
 // aired, the S39 next-to-air at launch (EP 37), or a pre-record. Later episodes start as DRAFT.
 const LU_LEGACY_FINAL_UPTO={'39':37};
 function luLegacyFinal(ep){return epIsPastDate(ep)||isPreRecordEp(ep)||Number(ep)<=(LU_LEGACY_FINAL_UPTO[String(currentSeason)]||0);}
+// The finalised copy that counts. A copy saved automatically (no date — nobody clicked FINALISE) only
+// counts where the old line-up counted as finalised anyway (v3.10.492: fixes EP 41+ edited in .487/.488).
+function luFinalOf(s,ep){const f=s&&s.final;if(f&&!f.at&&!luLegacyFinal(ep))return null;return f||null;}
 function luSrc(ep,draft){
   const s=lineups[String(ep)];
   if(draft)return s;
   if(!s||!('final' in s))return luLegacyFinal(ep)?s:{items:[],excluded:[],_none:true};
-  return s.final||{items:[],excluded:[],_none:true};
+  return luFinalOf(s,ep)||{items:[],excluded:[],_none:true};
 }
+function luUnfinalise(ep){ep=String(ep);luEnsureFinal(ep);lineups[ep].final=null;saveLineup(ep,lineups[ep]);}
 // Before the first change to an episode's plan: keep what the portal uses today as its finalised copy.
 function luEnsureFinal(ep){
   ep=String(ep);const s=lineups[ep];
@@ -1530,7 +1534,7 @@ function luFinalState(ep){
   const s=lineups[String(ep)];
   const draft=getLineupItems(ep,true);
   if(!s||!('final' in s))return draft.length?(luLegacyFinal(ep)?'final':'draft'):'empty';
-  if(!s.final)return draft.length?'draft':'empty';
+  if(!luFinalOf(s,ep))return draft.length?'draft':'empty';
   return luNorm(draft)===luNorm(getLineupItems(ep))?'final':'changed';
 }
 function luFinalise(ep){
@@ -11309,8 +11313,9 @@ function luFinalHtml(ep,canChange){
   const badge=st==='final'?`<span style="${b};background:#fff;color:#15803d;border:1px solid #15803d" title="${f&&f.at?esc('Finalised '+fmtDate(f.at.slice(0,10))+(f.by?' by '+f.by:'')):'Finalised'}">✓ LINE-UP FINALISED</span>`
     :st==='draft'?`<span style="${b};background:#f1f5f9;color:#475569;border:1px dashed #64748b" title="Still being planned — the rest of the portal doesn't see this episode's stories yet">DRAFT — NOT FINALISED</span>`
     :`<span style="${b};background:#fff7ed;color:#c2410c;border:1px dashed #c2410c" title="Changed since it was finalised — the rest of the portal still uses the last finalised version">CHANGES NOT FINALISED</span>`;
+  const unf=st==='final'&&canChange&&luCanFinalise()&&!epIsPastDate(ep)?`<button class="lu-unfinalise" data-ep="${ep}" style="${b};cursor:pointer;background:#fff;color:#6b7280;border:1px solid #d1d5db" title="Take the FINALISED mark off — the rest of the portal stops using this Line-Up until it is finalised again">↺ Unfinalise</button>`:'';
   const btn=st!=='final'&&canChange&&luCanFinalise()?`<button class="lu-finalise" data-ep="${ep}" style="${b};cursor:pointer;background:#15803d;color:#fff;border:1px solid #15803d;font-size:13px;padding:4px 12px" title="Pass this Line-Up on to the rest of the portal">✓ FINALISE</button>`:'';
-  return badge+btn;
+  return badge+btn+unf;
 }
 function luCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
 // ── Opening a tab shows the next episode to air at the top (v3.10.489) ──
@@ -17974,6 +17979,14 @@ document.addEventListener('click',function mobNavClick(e){
   const el=e.target.closest&&e.target.closest('#root [data-ep]');
   if(el&&el.dataset.ep&&!el.classList.contains('lu-finalise'))luEnsureFinal(el.dataset.ep);
 },true));
+document.addEventListener('click',function luUnfinaliseClick(e){
+  const b=e.target.closest('.lu-unfinalise');if(!b)return;
+  e.stopPropagation();
+  if(!luCanFinalise()||!luCanEdit())return;
+  const ep=String(b.dataset.ep);
+  if(!confirm(`UNFINALISE the EP ${ep} Line-Up?\n\nIt goes back to DRAFT. The rest of the portal (Episode Register, Studio Script Build, Transcripts, Music Cue Sheets, Episode Information…) will show "LINE-UP NOT FINALISED YET" for EP ${ep} until you click FINALISE again.${epPhase(ep)==='next'?'\n\n⚠ EP '+ep+' is the NEXT episode to air.':''}`))return;
+  luUnfinalise(ep);showToast(`EP ${ep} Line-Up is back to DRAFT`);render();
+},true);
 document.addEventListener('click',function luFinaliseClick(e){
   const b=e.target.closest('.lu-finalise');if(!b)return;
   e.stopPropagation();
