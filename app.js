@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.497';
+const BUILD_VERSION='3.10.498';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3282,10 +3282,71 @@ function epiCommNumFld(k,st,can){
   const v=String(st.commNum||'').trim();
   const found=v&&comms.some(c=>!c.decommissioned&&String(c.commNum).trim()===v);
   const mark=v?(found?'<span title="This commission number is in the Commission List" style="color:#16a34a;font-weight:800">✓ in Commission List</span>':'<span title="No commission with this number in the Commission List" style="color:#b45309;font-weight:800">⚠ not found</span>'):'<span style="color:#9ca3af">portal only — not exported</span>';
-  return`<div style="min-width:0"><span style="${EPI_LAB}">Commission #</span>${can
-    ?`<input class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="commNum" data-key="${k}|${esc(st.id)}|commNum" value="${esc(v)}" placeholder="e.g. 7044" title="Links this story to a commission inside the portal only — not exported, and the story name above stays as typed" style="${EPI_BOX};font-family:monospace;font-weight:700">`
-    :`<div style="font-size:15px;color:#111827;font-family:monospace;font-weight:700">${esc(v||'—')}</div>`}<div style="font-size:11px;margin-top:3px;white-space:nowrap">${mark}</div></div>`;
+  return`<div style="min-width:0;position:relative"><span style="${EPI_LAB}">Commission #</span>${can
+    ?`<input class="epi-f epi-st epi-cn-inp" data-ep="${k}" data-id="${esc(st.id)}" data-field="commNum" data-key="${k}|${esc(st.id)}|commNum" value="${esc(v)}" placeholder="Search…" autocomplete="off" title="Type a number or part of the story name, then pick it from the list. Portal only — not exported; the story name stays as typed." style="${EPI_BOX};font-family:monospace;font-weight:700">`
+    :`<div style="font-size:15px;color:#111827;font-family:monospace;font-weight:700">${esc(v||'—')}</div>`}<div class="epi-cn-mark" style="font-size:11px;margin-top:3px;white-space:nowrap">${mark}</div></div>`;
 }
+// ── Commission # search (v3.10.498): own dropdown (Safari ignores <datalist>). Shows this episode's
+// Line-Up stories first; matches number, story, producer or presenter. Picking only fills in the number.
+function epiCnMatches(ep,q){
+  const words=String(q||'').toLowerCase().split(/\s+/).filter(Boolean);
+  const lu=getLineupItems(ep,true).filter(i=>!i.liveStudio&&i.commNum).map(i=>String(i.commNum));
+  const all=comms.filter(c=>c.commNum&&!c.decommissioned);
+  const txt=c=>[c.commNum,c.storyName,c.shortName,c.producer,c.presenterVO].join(' ').toLowerCase();
+  const hit=c=>words.every(w=>txt(c).includes(w));
+  const inLu=lu.map(cn=>all.find(c=>String(c.commNum)===cn)).filter(c=>c&&hit(c));
+  const rest=words.length?all.filter(c=>!lu.includes(String(c.commNum))&&hit(c)).sort((a,b)=>Number(b.commNum)-Number(a.commNum)).slice(0,12):[];
+  return{inLu,rest};
+}
+function epiCnMenu(inp){
+  document.querySelectorAll('.epi-cn-menu').forEach(m=>m.remove());
+  const ep=inp.dataset.ep;
+  const cur=String(inp.value||'').trim();
+  // an exact number already in the box: show this episode's stories, not just that one
+  const q=comms.some(c=>String(c.commNum)===cur)?'':cur;
+  const {inLu,rest}=epiCnMatches(ep,q);
+  const used=new Set(epInfoOf(ep).synopsis.filter(x=>x.id!==inp.dataset.id).map(x=>String(x.commNum||'').trim()).filter(Boolean));
+  const opt=c=>`<div class="epi-cn-opt" data-cn="${esc(String(c.commNum))}" style="padding:7px 12px;font-size:14px;cursor:pointer;border-bottom:1px solid #eef2f7;color:#111827;white-space:normal">
+    <b style="font-family:monospace">${esc(String(c.commNum))}</b> · ${esc(c.storyName||'')}<span style="color:#6b7280;font-size:12px">${c.producer?' · '+esc(c.producer):''}${luEpOf(c)?' · EP '+esc(luEpOf(c)):''}</span>${used.has(String(c.commNum))?' <span style="font-size:11px;font-weight:800;color:#b45309">ALREADY LINKED</span>':''}</div>`;
+  const grp=t=>`<div style="padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.6px;color:#6b7280;background:#f3f4f6;text-transform:uppercase">${t}</div>`;
+  const menu=document.createElement('div');
+  menu.className='epi-cn-menu';
+  menu.style.cssText='position:absolute;left:0;top:100%;width:460px;margin-top:-14px;background:#fff;border:1px solid #b4bfcc;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.15);z-index:30;max-height:300px;overflow-y:auto';
+  menu.innerHTML=(inLu.length?grp(`In the EP ${esc(ep)} Line-Up`)+inLu.map(opt).join(''):'')
+    +(rest.length?grp('Other commissions')+rest.map(opt).join(''):'')
+    ||`<div style="padding:8px 12px;font-size:13px;color:#9ca3af">${q?`No commission matches “${esc(q)}”`:'Type a number or part of the story name'}</div>`;
+  inp.parentElement.appendChild(menu);
+  epiCnHighlight([...menu.querySelectorAll('.epi-cn-opt')],-1);
+  menu.addEventListener('mousemove',ev=>{const o=ev.target.closest('.epi-cn-opt');if(o){const a=[...menu.querySelectorAll('.epi-cn-opt')];epiCnHighlight(a,a.indexOf(o));}});
+}
+function epiCnHighlight(opts,i){opts.forEach((o,j)=>{o.dataset.active=j===i?'1':'';o.style.background=j===i?'#dbeafe':'';});if(i>=0)opts[i]?.scrollIntoView({block:'nearest'});}
+function epiCnPick(inp,cn){
+  inp.value=cn;
+  inp.dispatchEvent(new Event('input',{bubbles:true})); // saves through the normal Episode Information typing path
+  document.querySelectorAll('.epi-cn-menu').forEach(m=>m.remove());
+  const mk=inp.parentElement.querySelector('.epi-cn-mark');
+  if(mk)mk.innerHTML='<span style="color:#16a34a;font-weight:800">✓ in Commission List</span>';
+}
+document.addEventListener('input',function epiCnType(e){if(e.target.classList?.contains('epi-cn-inp'))epiCnMenu(e.target);});
+document.addEventListener('focusin',function epiCnFocus(e){if(e.target.classList?.contains('epi-cn-inp')){e.target.select?.();epiCnMenu(e.target);}});
+document.addEventListener('mousedown',function epiCnClick(e){
+  const o=e.target.closest?.('.epi-cn-opt');
+  if(o){e.preventDefault();const inp=o.closest('.epi-cn-menu')?.parentElement?.querySelector('.epi-cn-inp');if(inp)epiCnPick(inp,o.dataset.cn);return;}
+  if(!e.target.closest?.('.epi-cn-menu')&&!e.target.classList?.contains('epi-cn-inp'))document.querySelectorAll('.epi-cn-menu').forEach(m=>m.remove());
+});
+document.addEventListener('keydown',function epiCnKeys(e){
+  if(!e.target.classList?.contains('epi-cn-inp'))return;
+  const opts=[...e.target.parentElement.querySelectorAll('.epi-cn-opt')];
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();if(!opts.length){epiCnMenu(e.target);return;}
+    let i=opts.findIndex(o=>o.dataset.active==='1');
+    i=e.key==='ArrowDown'?Math.min(opts.length-1,i+1):Math.max(0,i-1);
+    epiCnHighlight(opts,i);return;
+  }
+  if(e.key==='Enter'){const pick=opts.find(o=>o.dataset.active==='1')||(opts.length===1?opts[0]:null);if(pick){e.preventDefault();epiCnPick(e.target,pick.dataset.cn);}}
+  if(e.key==='Escape'){document.querySelectorAll('.epi-cn-menu').forEach(m=>m.remove());}
+  if(e.key==='Tab')document.querySelectorAll('.epi-cn-menu').forEach(m=>m.remove());
+},true);
 function epiEpgSynopsisHtml(k,d,can,P){
   const n=d.epg.length;
   const epg=can
