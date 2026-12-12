@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.496';
+const BUILD_VERSION='3.10.497';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3275,6 +3275,17 @@ function epiPanel(title,btn,body,sec){
     </div>${open?body:''}</div>`;
 }
 function epiHead(t,P){return`<div style="font-size:12px;font-weight:800;letter-spacing:.8px;color:${P.label};text-transform:uppercase">${t}</div>`;}
+// Commission # on a synopsis story (v3.10.497): portal-only link to the Commission List. Nothing is
+// copied from the commission into the EPG/Synopsis (the media story name stays as typed) and it is
+// not in the PDF export. ✓ / ⚠ only says whether that number exists in the Commission List.
+function epiCommNumFld(k,st,can){
+  const v=String(st.commNum||'').trim();
+  const found=v&&comms.some(c=>!c.decommissioned&&String(c.commNum).trim()===v);
+  const mark=v?(found?'<span title="This commission number is in the Commission List" style="color:#16a34a;font-weight:800">✓ in Commission List</span>':'<span title="No commission with this number in the Commission List" style="color:#b45309;font-weight:800">⚠ not found</span>'):'<span style="color:#9ca3af">portal only — not exported</span>';
+  return`<div style="min-width:0"><span style="${EPI_LAB}">Commission #</span>${can
+    ?`<input class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="commNum" data-key="${k}|${esc(st.id)}|commNum" value="${esc(v)}" placeholder="e.g. 7044" title="Links this story to a commission inside the portal only — not exported, and the story name above stays as typed" style="${EPI_BOX};font-family:monospace;font-weight:700">`
+    :`<div style="font-size:15px;color:#111827;font-family:monospace;font-weight:700">${esc(v||'—')}</div>`}<div style="font-size:11px;margin-top:3px;white-space:nowrap">${mark}</div></div>`;
+}
 function epiEpgSynopsisHtml(k,d,can,P){
   const n=d.epg.length;
   const epg=can
@@ -3289,8 +3300,8 @@ function epiEpgSynopsisHtml(k,d,can,P){
       <span style="font-size:13px;font-weight:800;color:${P.accent}">STORY ${i+1}</span>
       ${can?`<button class="btn danger" data-epi-del="${k}" data-id="${esc(st.id)}" style="font-size:13px;padding:3px 10px" title="Delete this story from the synopsis">✕ Delete</button>`:''}
     </div>
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
-      ${fld(st,'story','Story Name','Story name')}${fld(st,'producer','Producer','Producer name')}${fld(st,'presenter','Presenter','Presenter name')}
+    <div style="display:grid;grid-template-columns:130px repeat(3,minmax(0,1fr));gap:10px">
+      ${epiCommNumFld(k,st,can)}${fld(st,'story','Story Name','Story name')}${fld(st,'producer','Producer','Producer name')}${fld(st,'presenter','Presenter','Presenter name')}
     </div>
     <div style="margin-top:10px"><span style="${EPI_LAB}">Insert Synopsis</span>${can
       ?`<textarea class="epi-f epi-st" data-ep="${k}" data-id="${esc(st.id)}" data-field="synopsis" data-key="${k}|${esc(st.id)}|synopsis" rows="4" placeholder="Insert synopsis…" style="${EPI_BOX};resize:vertical">${esc(st.synopsis||'')}</textarea>`
