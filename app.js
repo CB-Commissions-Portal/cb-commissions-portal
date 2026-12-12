@@ -163,10 +163,15 @@ function epTypeLabel(ep){
   if(isPreRecordEp(ep))return ext?'Extended · Pre-Record':'Pre-Record';
   return ext?'Extended':'Normal';
 }
+// Delivered pre-record (v3.10.486): the episode is finished before it airs. Locks its Line-Up only —
+// deliverables elsewhere carry on. Editorial + Super Admin can mark it and unlock it.
+function isEpDelivered(ep){return isPreRecordEp(ep)&&!!(settings.deliveredEps||{})[String(ep)];}
+function epDeliveredCan(){return['admin','editorial'].includes(getEffectiveRole());}
 function epFlagBadges(ep,size=12){
   const b=`font-size:${size}px;font-weight:800;padding:3px 9px;border-radius:3px;letter-spacing:.5px;white-space:nowrap`;
   return(isPreRecordEp(ep)?`<span style="${b};background:#ede9fe;color:#7c3aed;border:1px solid #c4b5fd">● PRE-RECORD</span>`:'')
-    +(isRepeatContent(ep)?`<span style="${b};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ REPEAT CONTENT</span>`:'');
+    +(isRepeatContent(ep)?`<span style="${b};background:#f1f5f9;color:#475569;border:1px solid #cbd5e1">↺ REPEAT CONTENT</span>`:'')
+    +(isEpDelivered(ep)&&!epIsPastDate(ep)?`<span style="${b};background:#fff;color:#7c3aed;border:1px solid #7c3aed" title="Pre-record delivered — its Line-Up is locked">🔒 DELIVERED</span>`:'');
 }
 // ── Shared episode-row look (v3.10.458) — same optics as Line-Ups / Studio Script Build ──
 function epIsPastDate(ep){const d=resolveDate(Number(ep));return!!(d&&d<new Date().toISOString().split('T')[0]);}
@@ -280,7 +285,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.485';
+const BUILD_VERSION='3.10.486';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -3455,6 +3460,7 @@ ${episodes.map(({ep,date,stories})=>{
     <button class="type-btn prerecord${isPreRecordEp(ep)?' on':''}" data-prerec-ep="${k}" style="${tb};margin-left:6px" title="Mark this episode as a Holiday Pre-Record — it will appear on the Holiday Pre-Records tab">Pre-Record</button>
     ${isPreRecordEp(ep)?`<button class="type-btn repeat${isRepeatContent(ep)?' on':''}" data-repeat-ep="${k}" style="${tb}" title="This pre-record episode contains repeat content — it is left out of the minutes ticker">Repeat Content</button>`:''}
   </div>`}
+  ${isPreRecordEp(ep)&&!past&&epDeliveredCan()?`<div class="no-print" style="display:flex;align-items:center;flex-shrink:0"><button class="type-btn${isEpDelivered(ep)?' on':''}" data-deliv-ep="${k}" style="${tb};${isEpDelivered(ep)?'background:#7c3aed;border-color:#7c3aed;color:#fff':'color:#7c3aed;border-color:#c4b5fd'}" title="${isEpDelivered(ep)?'Delivered — its Line-Up is locked. Click to undo.':'Mark this pre-record as delivered — locks its Line-Up'}">${isEpDelivered(ep)?'🔒 Delivered':'✓ Delivered'}</button></div>`:''}
 </div>
 ${isExpEp&&stories.length>0?`<div class="ep-body"><table class="ep-tbl"><thead><tr>
 <th style="width:44px;text-align:center">#</th>
@@ -11270,8 +11276,9 @@ function renderLineups(epNums){
     const epAlloc=allocMinsForEp(ep);
     const totColor=tot<=0?'#9ca3af':isRepeatContent(ep)?'#475569':(tot>epAlloc?'#dc2626':'#16a34a');
     // A broadcast episode is read-only unless a Super Admin has unlocked it for this session
-    const unlocked=past&&role==='admin'&&luPastUnlocked.has(String(ep));
-    const rowEdit=canEdit&&(!past||unlocked);
+    const deliv=!past&&isEpDelivered(ep); // delivered pre-record: locked like a broadcast episode (v3.10.486)
+    const unlocked=(past&&role==='admin'||deliv&&epDeliveredCan())&&luPastUnlocked.has(String(ep));
+    const rowEdit=canEdit&&(!(past||deliv)||unlocked);
     // Slugs in this episode (for INS_n preview + duplicate warning)
     const insRows=items.filter(i=>!i.liveStudio&&i.commNum);
     const slugOf=cn=>commSlug(getCommGlobal(cn));
@@ -11369,6 +11376,9 @@ function renderLineups(epNums){
         </div>
       </div>
       <div style="padding:16px 22px">
+        ${deliv&&canEdit?`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:13px;color:${unlocked?'#b91c1c':'#7c3aed'}">${unlocked?'<b>Delivered episode unlocked for editing.</b>':'<b>🔒 Delivered — this pre-record is done, so its Line-Up is locked.</b>'}
+          ${epDeliveredCan()?`<button class="lu-unlock-past" data-ep="${ep}" data-deliv="1" title="${unlocked?'Lock this delivered episode again':'Unlock this delivered episode to change its Line-Up (until you lock it or reload)'}" style="font-size:12px;font-weight:800;padding:3px 10px;border-radius:4px;cursor:pointer;${unlocked?'background:#fff;color:#b91c1c;border:1px solid #b91c1c':'background:#fff;color:#6b7280;border:1px solid #d1d5db'}">${unlocked?'🔓 UNLOCKED — click to lock':'🔒 Unlock to edit'}</button>`:''}
+        </div>`:''}
         ${past&&role==='admin'?`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:13px;color:${unlocked?'#b91c1c':'#6b7280'}">${unlocked?'<b>Broadcast episode unlocked for editing.</b>':'Broadcast episode — read-only.'}
           <button class="lu-unlock-past" data-ep="${ep}" title="${unlocked?'Lock this broadcast episode again':'Super Admin only: unlock this broadcast episode to change its Line-Up (until you lock it or reload)'}" style="font-size:12px;font-weight:800;padding:3px 10px;border-radius:4px;cursor:pointer;${unlocked?'background:#fff;color:#b91c1c;border:1px solid #b91c1c':'background:#fff;color:#6b7280;border:1px solid #d1d5db'}">${unlocked?'🔓 UNLOCKED — click to lock':'🔒 Unlock to edit'}</button>
         </div>`:''}
@@ -14718,10 +14728,14 @@ document.addEventListener('click',function luClickHandler(e){
 document.addEventListener('click',function luAllocHandler(e){
   const ub=e.target.closest('.lu-unlock-past');
   if(ub){
-    if(getEffectiveRole()!=='admin')return;
+    const _dl=!!ub.dataset.deliv;
+    if(_dl?!epDeliveredCan():getEffectiveRole()!=='admin')return;
     const ep=String(ub.dataset.ep);
     if(luPastUnlocked.has(ep))luPastUnlocked.delete(ep);
-    else{
+    else if(_dl){
+      if(!confirm(`EP ${ep} is a delivered pre-record.\n\nUnlock its Line-Up for editing? Changes also update the Episode Register, paid minutes and the ticker.`))return;
+      luPastUnlocked.add(ep);luCollapsed.delete(ep);
+    }else{
       if(!confirm(`EP ${ep} has already been broadcast.\n\nUnlock its Line-Up for editing? Changes also update the Episode Register, paid minutes and the ticker.`))return;
       luPastUnlocked.add(ep);luCollapsed.delete(ep);
     }
@@ -17604,6 +17618,16 @@ document.addEventListener('click',function mobNavClick(e){
   if(e.target.closest('#mob-menu-btn')){h.classList.toggle('mob-nav-open');return;}
   if(h.classList.contains('mob-nav-open')&&(e.target.closest('#mob-nav-backdrop')||e.target.closest('.sidebar [data-tab]')))h.classList.remove('mob-nav-open');
 });
+// Episode Register: mark a pre-record as delivered (Editorial + Super Admin) — v3.10.486
+document.addEventListener('click',function epDelivClick(e){
+  const b=e.target.closest('[data-deliv-ep]');if(!b||tab!=='episodes'||!epDeliveredCan())return;
+  e.stopPropagation();
+  const k=b.dataset.delivEp,m={...(settings.deliveredEps||{})};
+  if(m[k]){if(!confirm(`Take the DELIVERED mark off EP ${k}?\n\nIts Line-Up will be open for changes again.`))return;delete m[k];}
+  else{if(!confirm(`Mark EP ${k} as DELIVERED?\n\nIts Line-Up will be locked — Editorial or Super Admin can unlock it if something must change.`))return;
+    m[k]={by:currentUser?.displayName||currentUser?.email||'',at:new Date().toISOString()};}
+  settings.deliveredEps=m;luPastUnlocked.delete(String(k));saveSettings();render();
+},true);
 async function boot(){
   // Try stored config first, fall back to baked-in config
   let cfg=getCfg();
