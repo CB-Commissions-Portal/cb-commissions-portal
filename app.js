@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.501';
+const BUILD_VERSION='3.10.502';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -9440,7 +9440,7 @@ function rosWysBuildRow(item,i,epNum){
   if(item.type==='insert'&&item.outWords&&!_isEditing('outWords')){
     // screen-only note on linked inserts: where the out words came from
     const _owSrc=item.v2&&item.commNum?(item.outWordsFromTr?`<span style="font-size:8pt;font-weight:700;color:#16a34a;background:#f0fdf4;border:1px solid #86efac;border-radius:3px;padding:0 5px;margin-left:6px">✓ from Ready transcript</span>`:`<span style="font-size:8pt;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #fcd34d;border-radius:3px;padding:0 5px;margin-left:6px">typed by hand — replaced when the transcript is Ready</span>`):'';
-    _descBody+=_p('&nbsp;')+_p('<u><b>OUT WORDS:</b></u>'+_owSrc)+_p(escHtml(item.outWords),'font-weight:normal;color:#000')+_p('&nbsp;');
+    _descBody+=_p('&nbsp;')+_p('<u><b>OUT WORDS:</b></u>'+_owSrc)+_p(escHtml(item.outWords),'font-weight:normal;font-style:italic;color:#000')+_p('&nbsp;');
   }
   const _canScript=['live','coldstart','upnext'].includes(item.type);
   if(_canScript&&item.position&&!_isEditing('position')){
@@ -9518,7 +9518,7 @@ function rosWysBuildRow(item,i,epNum){
     <td data-wys-col="production" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:27%;${_wrap}cursor:context-menu;${_rowBg}">${_br}${_prod}</td>
     <td data-wys-col="sound" style="font-family:Arial,sans-serif;font-size:11pt;font-weight:bold;padding:3px 4px;border:1px solid #000;vertical-align:top;width:11%;${_wrap}cursor:context-menu;${_rowBg}">${_br}${_sndHtml}</td>
     <td data-wys-col="description" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:47%;${_wrap}cursor:context-menu;${_rowBg}">${_br}${desc}</td>
-    <td align="center" ${_durEditable?'data-wys-col="duration" ':''}style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:8%;${_wrap}${_durEditable?'cursor:context-menu;':''}${_rowBg}">${_br}${_isEditing('duration')?`<div data-wys-editor data-epnum="${esc(epNum)}" data-idx="${i}" data-field="duration"><input class="wys-inline-ta wys-dur-inp" value="${esc(_durMmSs(item.duration))}" placeholder="mm:ss" style="width:100%;font-family:monospace;font-size:12px;padding:4px;border:2px solid #0066CC;border-radius:3px;box-sizing:border-box;text-align:center"></div>`:_p(escHtml(_durMmSs(item.duration))||(_durEditable?'<span style="color:#dc2626">—</span>':''),'font-family:monospace;text-align:center')}</td>
+    <td align="center" ${_durEditable?'data-wys-col="duration" ':''}style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:8%;${_wrap}${_durEditable?'cursor:context-menu;':''}${_rowBg}">${_br}${_isEditing('duration')?`<div data-wys-editor data-epnum="${esc(epNum)}" data-idx="${i}" data-field="duration"><input class="wys-inline-ta wys-dur-inp" value="${esc(_durMmSs(item.duration))}" placeholder="mm:ss" style="width:100%;font-family:monospace;font-size:12px;padding:4px;border:2px solid #0066CC;border-radius:3px;box-sizing:border-box;text-align:center"></div>`:_p(escHtml(_durMmSs(item.duration))||(_durEditable?'<span style="color:#dc2626">—</span>':''),'font-weight:bold;text-align:center')}</td>
   </tr>`;
 }
 
@@ -16176,7 +16176,7 @@ function rosBuildWordRow(item,i,highlightIdx=-1){
   let desc=_isFixedItem?_p(escHtml(item.label||''),'font-weight:bold;color:#000'):_p(`<u>${escHtml(item.label||'')}</u>`,'font-weight:bold;color:#000');
   if(item.content) desc+=_p(escHtml(item.content),'font-weight:normal;color:#000');
   if(_isFixedItem) desc+=_p('&nbsp;');
-  if(item.type==='insert'&&item.outWords)desc+=_p('&nbsp;')+_p('<u><b>OUT WORDS:</b></u>')+_p(escHtml(item.outWords),'font-weight:normal;color:#000')+_p('&nbsp;');
+  if(item.type==='insert'&&item.outWords)desc+=_p('&nbsp;')+_p('<u><b>OUT WORDS:</b></u>')+_p(escHtml(item.outWords),'font-weight:normal;font-style:italic;color:#000')+_p('&nbsp;');
   if(['live','coldstart','upnext'].includes(item.type)&&item.position){
     desc+=_p('&nbsp;')+_p('<u><b>POSITION:</b></u>');
     item.position.split('\n').forEach(line=>{desc+=_p(escHtml(line)||'&nbsp;','font-weight:bold;color:#'+ROS_BLUE);});
@@ -16206,7 +16206,7 @@ function rosBuildWordRow(item,i,highlightIdx=-1){
     </td>
     <td style="font-family:Arial,sans-serif;font-size:11pt;font-weight:bold;padding:3px 4px;border:1px solid #000;vertical-align:top;width:11%;white-space:normal;${_rowBg}">${_br}${(()=>{const _snd=rosResolveSound(item);const _lines=[_snd.clipJockey,_snd.grams].filter(Boolean);return _lines.length?_lines.map((v,vi)=>(vi>0?_p('&nbsp;','font-weight:bold'):'')+_p(escHtml(v),'font-weight:bold')).join(''):_p('','font-weight:bold');})()}</td>
     <td style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:47%;white-space:normal;${_rowBg}">${_br}${desc}</td>
-    <td align="center" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:8%;white-space:normal;${_rowBg}">${_br}${_p(escHtml(_durMmSs(item.duration)),'font-family:monospace;text-align:center')}</td>
+    <td align="center" style="font-family:Arial,sans-serif;font-size:11pt;padding:3px 4px;border:1px solid #000;vertical-align:top;width:8%;white-space:normal;${_rowBg}">${_br}${_p(escHtml(_durMmSs(item.duration)),'font-weight:bold;text-align:center')}</td>
   </tr>`;
 }
 
@@ -16475,7 +16475,7 @@ async function rosExportDocx(ep,items){
       if(item.type==='insert'&&item.outWords){
         descParas.push(emptyPara());
         descParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:'OUT WORDS:',bold:true,underline:{type:UnderlineType.SINGLE},font:FONT,size:SZ})]}));
-        descParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:item.outWords,font:FONT,size:SZ,color:'000000'})]}));
+        descParas.push(new Paragraph({spacing:SP0,children:[new TextRun({text:item.outWords,italics:true,font:FONT,size:SZ,color:'000000'})]}));
         descParas.push(emptyPara());
       }
       if(['live','coldstart','upnext'].includes(item.type)&&item.position){
@@ -16505,13 +16505,17 @@ async function rosExportDocx(ep,items){
       // DUR
       const durCell=new TableCell({width:{size:COL_W[4],type:WidthType.DXA},shading:shd,borders:BORDERS,verticalAlign:VerticalAlign.TOP,margins:CELL_M,children:[
         emptyPara(),
-        new Paragraph({alignment:AlignmentType.CENTER,spacing:SP0,children:[new TextRun({text:durFmt(item.duration)||'',font:'Courier New',size:SZ})]})
+        new Paragraph({alignment:AlignmentType.CENTER,spacing:SP0,children:[new TextRun({text:durFmt(item.duration)||'',bold:true,font:FONT,size:SZ})]})
       ]});
 
       return new TableRow({children:[itemCell,prodCell,soundCell,descCell,durCell]});
     });
 
-    const doc=new Document({sections:[{
+    const doc=new Document({
+      // Whole-document default = Arial 11pt, so empty lines, paragraph marks and anything typed
+      // later in Word use Arial too (without this Word falls back to Times New Roman).
+      styles:{default:{document:{run:{font:FONT,size:SZ}}}},
+      sections:[{
       properties:{page:{
         size:{width:11906,height:16838},
         margin:{top:360,right:360,bottom:1000,left:360,footer:640}
