@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.504';
+const BUILD_VERSION='3.10.505';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -375,6 +375,7 @@ let rosWysMenu=null;     // {x,y,epNum,itemIdx,col,part,partIdx} — open right-
 let rosWysEdit=null;     // {epNum,itemIdx,field,camIdx} — which single field is inline-editing on WYSIWYG TESTING tab
 let rosAddAt=null; // v3.10.442: {ep, idx, where:'above'|'below'} — where "+ Add Item" puts the new row (null = at the end)
 let rosLinkModal=null; // v3.10.441: {epNum, proposal} — "Link to Line-Ups" preview for an older script
+let rosJumpTo=null; // v3.10.505: {i,go:'wys'|'ros'} — Export Functions issue clicked: scroll to that row and flash it
 let rosExportActive=false; // v3.10.441: Studio Script Build "Export Functions" tab
 let rosWysActive=false;  // toggles the 'ros' tab between the classic landing page and WYSIWYG mode, via the "EDIT IN WYSIWYG" button
 // True while the focused element is inside a WYSIWYG inline editor (script/position/screen/CGEN/
@@ -1130,8 +1131,9 @@ async function saveROS(epNum,data){
   const updatedAtStr=new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const _existing=rosData[epNum]||{};
   const payload={rosLocked:_existing.rosLocked||false,rosLockedBy:_existing.rosLockedBy||null,rosLockedAt:_existing.rosLockedAt||null,...(_existing.preLinkItems?{preLinkItems:_existing.preLinkItems,preLinkAt:_existing.preLinkAt||null,preLinkBy:_existing.preLinkBy||null}:{}),...(_existing.removedItems?{removedItems:_existing.removedItems,removedAt:_existing.removedAt||null,removedBy:_existing.removedBy||null}:{}),...data};
-  rosData[epNum]={...payload,updatedByName,updatedAtStr};
-  try{await setDoc(doc(db,'run_of_show',String(epNum)),{...payload,updatedAt:serverTimestamp(),updatedByName,updatedAtStr});setSyncDot('live');return true;}
+  const savedAtMs=Date.now();
+  rosData[epNum]={...payload,updatedByName,updatedAtStr,savedAtMs};
+  try{await setDoc(doc(db,'run_of_show',String(epNum)),{...payload,updatedAt:serverTimestamp(),updatedByName,updatedAtStr,savedAtMs});setSyncDot('live');return true;}
   catch(e){setSyncDot('offline');showToast('ROS save failed: '+e.message,true);return false;}
   finally{setTimeout(()=>{rosLocalWrite=false;},1500);}
 }
@@ -1287,7 +1289,7 @@ function resolveLiveBlocks(ep){
   });
 }
 // Writes only the given blocks ({key:{fields}}). replace=true rewrites the whole doc (Clear & Rebuild).
-async function saveLiveBlocks(ep,map,replace){
+async function saveLiveBlocks(ep,map,replace,extra){
   setSyncDot('saving');
   const updatedByName=currentUser?.displayName||currentUser?.email||'Unknown';
   const updatedAtStr=new Date().toLocaleString('en-ZA',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -1295,15 +1297,88 @@ async function saveLiveBlocks(ep,map,replace){
   const base=replace?{epNum:ep}:(liveTranscripts[k]||{epNum:ep});
   const bd=replace?{}:{...(base.blockData||{})};
   Object.keys(map).forEach(key=>{bd[key]={...(bd[key]||{}),...map[key]};});
-  liveTranscripts[k]={...base,blockData:bd,updatedByName,updatedAtStr};
+  // Clear & Rebuild drops the old doc, so carry the last rebuild stamp over unless a new one is given
+  const keep=replace&&liveTranscripts[k]?.rebuiltAt&&!extra?{rebuiltAt:liveTranscripts[k].rebuiltAt,rebuiltByName:liveTranscripts[k].rebuiltByName||''}:{};
+  liveTranscripts[k]={...base,...keep,...(extra||{}),blockData:bd,updatedByName,updatedAtStr};
   try{
-    const payload={epNum:ep,blockData:map,updatedAt:serverTimestamp(),updatedByName,updatedAtStr};
+    const payload={epNum:ep,...keep,...(extra||{}),blockData:map,updatedAt:serverTimestamp(),updatedByName,updatedAtStr};
     if(replace)await setDoc(doc(db,'live_transcripts',k),payload);
     else await setDoc(doc(db,'live_transcripts',k),payload,{merge:true});
     setSyncDot('live');
     return true;
   }catch(e){setSyncDot('offline');showToast('Save failed: '+e.message,true);return false;}
 }
+// ── Show-day reminder (v3.10.505): Clear & Rebuild the Live Show Transcript before air ──
+// "Build from Script" keeps text already in a block, so script changes made late in the week can be
+// missed (EP 37 cold start, 13 Dec 2026). From 17:00 SAST on the TX day the portal nags until the
+// transcript has been cleared & rebuilt — and again if the script is saved after that rebuild.
+// From 19:00 (live) it stops nagging and guards Clear & Rebuild instead: clearing would wipe live typing.
+const SHOW_REBUILD_FROM='17:00',SHOW_LIVE_AT='19:00',SHOW_LIVE_END='21:00'; // SAST
+function sastNow(){const d=new Date(Date.now()+2*3600e3);return{date:d.toISOString().slice(0,10),mins:d.getUTCHours()*60+d.getUTCMinutes()};}
+function hhmmMins(t){const[h,m]=t.split(':').map(Number);return h*60+m;}
+function sastHHMM(ms){const d=new Date(ms+2*3600e3);return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0');}
+let _showDayEpCache={key:'',ep:null};
+function showDayEp(date){
+  const key=date+'|'+JSON.stringify(settings.epDates||{});
+  if(_showDayEpCache.key===key)return _showDayEpCache.ep;
+  let ep=null;for(let n=1;n<=80;n++){const d=resolveDate(n);if(d===date){ep=n;break;}if(d>date)break;}
+  _showDayEpCache={key,ep};return ep;
+}
+function rosSavedMs(ep){const r=rosData[String(ep)]||{};return Number(r.savedAtMs)||(r.updatedAt?.toMillis?r.updatedAt.toMillis():0);}
+// null outside the window; otherwise {ep, phase:'due'|'stale'|'done'|'live', ...}
+function showDayRebuildState(){
+  const now=sastNow();const ep=showDayEp(now.date);
+  if(!ep||isPreRecordEp(ep)||!((rosData[String(ep)]?.items)||[]).length)return null;
+  if(now.mins<hhmmMins(SHOW_REBUILD_FROM)||now.mins>=hhmmMins(SHOW_LIVE_END))return null;
+  const lt=liveTranscripts[String(ep)]||{};
+  const rebuiltAt=Number(lt.rebuiltAt)||0;
+  const done=rebuiltAt>=Date.parse(now.date+'T'+SHOW_REBUILD_FROM+':00+02:00');
+  const stale=done&&rosSavedMs(ep)>rebuiltAt+5000;
+  const live=now.mins>=hhmmMins(SHOW_LIVE_AT);
+  return{ep,phase:live?'live':!done?'due':stale?'stale':'done',done,stale,rebuiltAt,rebuiltBy:lt.rebuiltByName||'',minsToAir:hhmmMins(SHOW_LIVE_AT)-now.mins};
+}
+function minsWords(m){const h=Math.floor(m/60),mm=m%60;return(h?h+'h ':'')+mm+'m';}
+function canSeeTranscripts(){return['admin','deputyadmin','production','transcripts'].includes(getEffectiveRole());}
+// Red strip across the top of every tab (Transcripts roles) while a rebuild is due
+function showDayStripHtml(){
+  if(!canSeeTranscripts())return'';
+  const st=showDayRebuildState();if(!st||!['due','stale'].includes(st.phase))return'';
+  const r=rosData[String(st.ep)]||{};
+  const why=st.phase==='due'?`The Live Show Transcript has <u>not</u> been cleared &amp; rebuilt since ${SHOW_REBUILD_FROM}.`:`The script was saved again after the rebuild at ${sastHHMM(st.rebuiltAt)}${r.updatedByName?' (by '+esc(r.updatedByName)+')':''} — rebuild once more.`;
+  return`<div class="no-print show-day-strip" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 18px;background:#dc2626;color:#fff;font-size:15px;font-weight:700;border-bottom:3px solid #7f1d1d">
+    <span style="font-size:22px">🚨</span>
+    <span style="flex:1;min-width:240px;white-space:normal"><b style="letter-spacing:.5px">SHOW DAY — EP ${st.ep} GOES LIVE AT ${SHOW_LIVE_AT} (in ${minsWords(st.minsToAir)})</b><br><span style="font-weight:600">${why}</span></span>
+    <button class="btn" id="show-day-go-btn" data-ep="${st.ep}" style="background:#fff;color:#dc2626;border:none;font-weight:900;font-size:14px;padding:8px 16px">Go to Live Show Transcript →</button>
+  </div>`;
+}
+// Banner at the top of the Live Show Transcript for the episode airing today
+function showDayLiveBannerHtml(ep){
+  const st=showDayRebuildState();if(!st||String(st.ep)!==String(ep))return'';
+  const box=(bg,bd,col,html)=>`<div class="show-day-banner" style="background:${bg};border:3px solid ${bd};color:${col};border-radius:10px;padding:14px 18px;margin-bottom:16px;font-size:15px;line-height:1.5;white-space:normal">${html}</div>`;
+  if(st.phase==='due'||st.phase==='stale'){
+    const r=rosData[String(ep)]||{};
+    return box('#fef2f2','#dc2626','#7f1d1d',`<div style="font-size:19px;font-weight:900;color:#dc2626;margin-bottom:4px">🚨 SHOW DAY — CLEAR &amp; REBUILD BEFORE ${SHOW_LIVE_AT} <span style="font-size:15px;font-weight:800">(${minsWords(st.minsToAir)} to air)</span></div>
+      ${st.phase==='due'?`This transcript has not been rebuilt since ${SHOW_REBUILD_FROM} today.`:`Rebuilt at ${sastHHMM(st.rebuiltAt)}${st.rebuiltBy?' by '+esc(st.rebuiltBy):''}, but the script was saved again after that${r.updatedAtStr?' ('+esc(r.updatedAtStr)+(r.updatedByName?', '+esc(r.updatedByName):'')+')':''}.`}
+      "Build from Script" keeps text already in the blocks, so late script changes can be missed. Clear &amp; Rebuild starts every block fresh from the final script.
+      <div style="margin-top:10px"><button class="btn" id="tr-rebuild-banner-btn" style="background:#dc2626;color:#fff;border:none;font-weight:900;font-size:15px;padding:9px 20px">🔄 Clear &amp; Rebuild from Script now</button></div>`);
+  }
+  if(st.phase==='done')return box('#f0fdf4','#16a34a','#14532d',`<b style="color:#16a34a">✓ Ready for air</b> — cleared &amp; rebuilt at ${sastHHMM(st.rebuiltAt)}${st.rebuiltBy?' by '+esc(st.rebuiltBy):''}. If the script changes again before ${SHOW_LIVE_AT}, this turns red and asks you to rebuild.`);
+  // live
+  return st.done?'':box('#fff7ed','#ea580c','#7c2d12',`<b style="color:#ea580c">⚠ ON AIR — this transcript was not cleared &amp; rebuilt before ${SHOW_LIVE_AT}.</b> Don't clear it now (that would wipe what is being typed live). Check the cold start and links against the final script instead.`);
+}
+// Re-check once a minute so the warning appears at 17:00 (and clears after a rebuild) without a reload.
+// Never re-renders while someone is typing — it tries again next minute.
+let _showDaySig=null;
+setInterval(()=>{
+  if(!currentUser)return;
+  const st=showDayRebuildState();
+  const sig=st?[st.ep,st.phase,Math.floor(st.minsToAir/10)].join('|'):'';
+  if(_showDaySig===null){_showDaySig=sig;return;}
+  if(sig===_showDaySig)return;
+  const ae=document.activeElement;
+  if(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT'||ae.isContentEditable))return;
+  _showDaySig=sig;render();
+},60000);
 // The box is briefly collapsed to measure it — that can shove the page up/down (Safari), so put the scroll back.
 function trAutoResize(ta){
   const sc=document.getElementById('tr-live-blocks'),st=sc?sc.scrollTop:0,wy=window.scrollY;
@@ -2502,6 +2577,15 @@ function render(){
       pendingFocusId=null;
     }
   }
+  if(rosJumpTo&&tab==='ros'){const j=rosJumpTo;rosJumpTo=null;setTimeout(()=>{
+    const sc=document.getElementById(j.go==='wys'?'roswys-scroll':'ros-scroll');
+    const row=sc&&sc.querySelector(`tr[data-ros-idx="${j.i}"]`);if(!row)return;
+    sc.scrollTop+=row.getBoundingClientRect().top-sc.getBoundingClientRect().top-60;
+    // yellow flash on the cells (works in every browser — Safari draws outlines on rows unreliably)
+    const tds=[...row.children],old=tds.map(td=>td.style.background);
+    row.style.outline='4px solid #dc2626';row.style.outlineOffset='-2px';tds.forEach(td=>{td.style.background='#fef08a';});
+    setTimeout(()=>{row.style.outline='';row.style.outlineOffset='';tds.forEach((td,k)=>{td.style.background=old[k];});},3500);
+  },0);}
   if(rosEditModal) setTimeout(updateRosEditPreview,0);
   if(tab==='ros'&&rosWysActive&&rosWysEdit) setTimeout(()=>{
     const el=document.querySelector('[data-wys-editor] .wys-inline-ta, [data-wys-editor] .wys-cam-desig-inp, [data-wys-editor] .wys-cgen-l1');
@@ -2841,6 +2925,7 @@ function renderApp(){
     ${renderSidebar()}
     <div class="mob-nav-backdrop" id="mob-nav-backdrop"></div>
     <div class="main-area">
+      ${showDayStripHtml()}
       ${getEffectiveRole()!=='afm'&&getEffectiveRole()!=='transcripts'?`<div class="ticker no-print">
     <div class="t-item" title="Total insert minutes contracted for the season."><div class="t-lbl">Contracted Mins</div>${currentRole==='admin'&&!previewRole?`<input class="t-inp" type="number" id="contracted-input" tabindex="-1" value="${contracted}">`:`<div class="t-val c">${contracted}</div>`}</div>
     <div class="t-item" title="Contracted minutes minus paid insert minutes across all commissions, aired or not."><div class="t-lbl">Remaining Mins</div><div class="t-val r">${remaining.toFixed(1)}</div></div>
@@ -9614,11 +9699,12 @@ function rosExportIssues(epNum){
   const out=[];
   items.forEach((it,i)=>{
     const lbl=`${i+1}. ${it.label||''}`;
+    // go = where it gets fixed: story choice / row order live in Run of Show, the rest in WYSIWYG
     const prob=rosRowProblem(items,i,epNum);
-    if(prob)out.push({lbl,msg:prob});
-    if(['live','upnext','coldstart'].includes(it.type)&&!rosDurToSecs(it.duration))out.push({lbl,msg:'No duration yet (WYSIWYG)'});
-    if(it.v2)rosItemVtList(it).forEach(v=>{if(!v.source)out.push({lbl,msg:`${v.slug}: source still to be allocated`});});
-    if(it.v2&&Array.isArray(it.prodBlocks))it.prodBlocks.forEach(b=>{if(b.kind==='vt'&&b.auto==='cs'&&!rosFindComm(b.commNum))out.push({lbl,msg:`${b.slug||'Cold Start 2 clip'}: choose its story`});});
+    if(prob)out.push({i,go:'ros',lbl,msg:prob});
+    if(['live','upnext','coldstart'].includes(it.type)&&!rosDurToSecs(it.duration))out.push({i,go:'wys',lbl,msg:'No duration yet'});
+    if(it.v2)rosItemVtList(it).forEach(v=>{if(!v.source)out.push({i,go:'wys',lbl,msg:`${v.slug}: source still to be allocated`});});
+    if(it.v2&&Array.isArray(it.prodBlocks))it.prodBlocks.forEach(b=>{if(b.kind==='vt'&&b.auto==='cs'&&!rosFindComm(b.commNum))out.push({i,go:'wys',lbl,msg:`${b.slug||'Cold Start 2 clip'}: choose its story`});});
   });
   return out;
 }
@@ -9649,8 +9735,8 @@ function renderRosExports(){
           ${card('ros-export-autocue-btn','⬇','Autocue (TXT)','Presenter copy for the autocue.','#0891b2')}
         </div>
         <div style="font-size:16px;font-weight:900;color:#111827;margin-bottom:10px">Before you export ${issues.length?`<span style="color:#dc2626">— ${issues.length} thing${issues.length===1?'':'s'} to check</span>`:'<span style="color:#16a34a">— all clear ✓</span>'}</div>
-        ${issues.length?`<div style="background:#fff;border:1px solid #fecaca;border-radius:8px;overflow:hidden">${issues.map(x=>`<div style="display:flex;gap:16px;padding:9px 14px;border-bottom:1px solid #fef2f2;font-size:14px"><span style="min-width:260px;font-weight:700;color:#111827">${esc(x.lbl)}</span><span style="color:#b91c1c">${esc(x.msg)}</span></div>`).join('')}</div>`:''}
-        <div style="font-size:13px;color:#9ca3af;margin-top:10px">This is a reminder only — exports always work.</div>
+        ${issues.length?`<div style="background:#fff;border:1px solid #fecaca;border-radius:8px;overflow:hidden">${issues.map(x=>`<div class="ros-issue-go" data-i="${x.i}" data-go="${x.go}" title="Click to go to this item" style="display:flex;align-items:center;gap:16px;padding:9px 14px;border-bottom:1px solid #fef2f2;font-size:14px;cursor:pointer"><span style="min-width:260px;font-weight:700;color:#111827">${esc(x.lbl)}</span><span style="color:#b91c1c;flex:1;white-space:normal">${esc(x.msg)}</span><span style="flex-shrink:0;font-size:12px;font-weight:800;color:#7c3aed;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:6px;padding:3px 9px;white-space:nowrap">Fix in ${x.go==='ros'?'Run of Show':'WYSIWYG'} →</span></div>`).join('')}</div>`:''}
+        <div style="font-size:13px;color:#9ca3af;margin-top:10px">Click a line to jump straight to that item. This is a reminder only — exports always work.</div>
       </div>
     </div>
   </div>`;
@@ -12563,7 +12649,9 @@ function renderTranscripts(epNums){
           <button id="tr-build-btn" class="btn primary" style="flex:1;font-size:14px;padding:7px 0">⚙ Build from Script</button>
           <button id="tr-export-txt-btn" class="btn" style="font-size:14px;padding:7px 10px" title="Export as TXT (UTF-8)">⬇ TXT</button>
         </div>
-        <button id="tr-rebuild-btn" class="btn" style="width:100%;font-size:13px;padding:5px 0;margin-top:5px;color:#b45309;border-color:#fde68a;background:#fffbeb" title="Discard typed content and rebuild fresh from the current script">🔄 Clear &amp; Rebuild from Script</button>
+        ${(()=>{const _sd=showDayRebuildState();const _hot=_sd&&String(_sd.ep)===String(ep)&&['due','stale'].includes(_sd.phase);
+          return`<button id="tr-rebuild-btn" class="btn" style="width:100%;font-size:13px;padding:5px 0;margin-top:5px;${_hot?'color:#fff;border-color:#dc2626;background:#dc2626;font-weight:900':'color:#b45309;border-color:#fde68a;background:#fffbeb'}" title="Discard typed content and rebuild fresh from the current script">🔄 Clear &amp; Rebuild from Script</button>`;})()}
+        ${lt.rebuiltAt?`<div style="margin-top:4px;font-size:12px;color:#9ca3af">Last cleared &amp; rebuilt ${esc(new Date(lt.rebuiltAt).toLocaleString('en-ZA',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))}${lt.rebuiltByName?' by '+esc(lt.rebuiltByName):''}</div>`:''}
         <div style="display:flex;gap:6px;margin-top:6px">
           <button id="tr-live-save-btn" class="btn primary" style="flex:1;font-size:14px;padding:7px 0;font-weight:700">💾 Save Now</button>
           <button id="tr-live-refresh-btn" class="btn" style="font-size:14px;padding:7px 10px" title="Pull in the latest saved version, including other users' changes">↻ Refresh</button>
@@ -12587,6 +12675,7 @@ function renderTranscripts(epNums){
       </div>
     </div>
     <div id="tr-live-blocks" style="flex:1;min-width:0;overflow-y:auto;padding:16px 20px">
+      ${showDayLiveBannerHtml(ep)}
       ${_epHead}
       ${!displayBlocks.length?`<div style="color:#9ca3af;font-size:16px;padding:60px 0;text-align:center">No script items for this episode yet.<br><br>Add them in <strong style="color:#111827">Studio Script Build</strong> and they will appear here.</div>`:
       displayBlocks.map((block,bi)=>{
@@ -12676,6 +12765,8 @@ function bindApp(){
     epJumpToNext(); // menu clicks take this fast path, not render() (v3.10.491)
     lubEqualise();
   }
+  // Show-day strip (v3.10.505) — onclick, not addEventListener: bindApp re-runs on fast tab switches and the strip stays
+  {const g=document.getElementById('show-day-go-btn');if(g)g.onclick=()=>{tab='transcripts';transcriptView='live';transcriptLiveEp=Number(g.dataset.ep);render();};}
   document.getElementById('logout-btn')?.addEventListener('click',()=>signOut(auth));
   document.getElementById('preview-role-sel')?.addEventListener('change',e=>{
     previewRole=e.target.value||null;
@@ -14408,6 +14499,7 @@ function bindApp(){
       const ep=transcriptLiveEp;if(!ep){showToast('Select an episode first',true);return;}
       const rosItems=(rosData[String(ep)]?.items)||[];
       if(!rosItems.length){showToast('No script items found for EP'+ep+'. Add items in Studio Script Build first.',true);return;}
+      {const sd=showDayRebuildState();if(sd&&String(sd.ep)===String(ep)&&['due','stale'].includes(sd.phase)&&!confirm(`SHOW DAY — EP ${ep} goes live at ${SHOW_LIVE_AT}.\n\n"Build from Script" keeps the text already in each block, so late script changes may NOT come through.\n\nUse "Clear & Rebuild from Script" instead (the red button).\n\nPress OK to Build from Script anyway, or Cancel.`))return;}
       // Read what's there BEFORE any uid is added (keys change when a uid is assigned)
       const before=resolveLiveBlocks(ep);
       let uidsAdded=false;
@@ -14428,9 +14520,14 @@ function bindApp(){
       showToast(`Live Show Transcript built — ${rosItems.length} items from EP${ep} script`);
       render();
     });
+    document.getElementById('tr-rebuild-banner-btn')?.addEventListener('click',()=>document.getElementById('tr-rebuild-btn')?.click());
     document.getElementById('tr-rebuild-btn')?.addEventListener('click',async()=>{
       const ep=transcriptLiveEp;if(!ep){showToast('Select an episode first',true);return;}
-      if(!confirm('This will clear all typed transcript content and rebuild fresh from the current script. Continue?'))return;
+      const _sd=showDayRebuildState();
+      if(_sd&&String(_sd.ep)===String(ep)&&_sd.phase==='live'){
+        const t=prompt(`⚠ EP ${ep} IS ON AIR NOW.\n\nClear & Rebuild will WIPE everything typed during the show, for everyone.\n\nType CLEAR to go ahead.`);
+        if(String(t||'').trim().toUpperCase()!=='CLEAR'){showToast('Not cleared — transcript left as it is');return;}
+      } else if(!confirm('This will clear all typed transcript content and rebuild fresh from the current script. Continue?'))return;
       const rosItems=(rosData[String(ep)]?.items)||[];
       if(!rosItems.length){showToast('No script items found for EP'+ep+'. Add items in Studio Script Build first.',true);return;}
       let uidsAdded=false;
@@ -14449,7 +14546,7 @@ function bindApp(){
       });
       Object.keys(trTimers).forEach(k=>{if(k.startsWith(String(ep)+'::')){clearTimeout(trTimers[k]);delete trTimers[k];}});
       Object.keys(trPending).forEach(k=>{if(k.startsWith(String(ep)+'::'))delete trPending[k];});
-      await saveLiveBlocks(ep,map,true);
+      await saveLiveBlocks(ep,map,true,{rebuiltAt:Date.now(),rebuiltByName:currentUser?.displayName||currentUser?.email||'Unknown'});
       showToast(`Transcript cleared and rebuilt — ${rosItems.length} items from EP${ep} script`);
       render();
     });
@@ -17183,6 +17280,7 @@ document.addEventListener('click',function rosHandler(e){
   if(pick){rosCurrentEp=Number(pick.dataset.ep);rosEpModal=false;render();return;}
   if(e.target.id==='ros-edit-wysiwyg-btn'){rosWysActive=true;rosExportActive=false;render();return;}
   if(e.target.id==='ros-exit-wysiwyg-btn'){rosWysActive=false;rosExportActive=false;render();return;}
+  {const ig=e.target.closest('.ros-issue-go');if(ig){rosWysActive=ig.dataset.go==='wys';rosExportActive=false;rosWysMenu=null;rosWysEdit=null;rosJumpTo={i:Number(ig.dataset.i),go:ig.dataset.go};render();return;}}
   {const vt=e.target.closest('.ros-view-tab');if(vt){
     // Run of Show keeps unsaved typing in memory when switching (same as before); WYSIWYG saves per edit
     if(!rosWysActive&&!rosExportActive&&rosCurrentEp){const its=rosGetCurrentItems();rosFlushDomToItems(its);}
