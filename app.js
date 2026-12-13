@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.503';
+const BUILD_VERSION='3.10.504';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -6571,13 +6571,13 @@ function renderPromoScheduling(epNums){
     return`<div style="${epCardStyle(n)}">
       ${epHeadHtml(n,{attrs:`data-promo-toggle="${n}"`,open:isExp,line2:_pLine2,right:_pBtns,stopRight:true})}
       ${isExp?`
-      <div style="padding:10px 16px;background:#f0fdf4;border-bottom:2px solid #d1dae8;display:flex;align-items:center;gap:16px">
+      <div class="promo-live-bar" style="padding:10px 16px;background:#f0fdf4;border-bottom:2px solid #d1dae8;display:flex;align-items:center;gap:16px">
         <input class="ci promo-live-type" value="${esc(liveType)}" data-ep="${n}" placeholder="LIVE SHOW" style="font-size:15px;font-weight:800;color:#3fb950;width:130px;background:transparent;border:none;border-bottom:1px solid #2d6a2d" ${!canEd?'disabled':''}>
         <span style="font-size:13px;color:#6b7280"><span style="font-weight:700;color:#6b7280">TX:</span> ${sunDate}</span>
         <span style="font-size:12px;color:#6b7280;margin-right:4px">UID:</span>
         <input class="ci promo-live-uid" value="${esc(liveUID)}" data-ep="${n}" placeholder="Enter UID" style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:#0066CC;width:130px;letter-spacing:1px" ${!canEd?'disabled':''}>
       </div>
-      <div style="overflow-x:auto"><table style="width:auto;min-width:100%;border-collapse:collapse;white-space:nowrap">
+      <div style="overflow-x:auto"><table class="promo-tbl" style="width:auto;min-width:100%;border-collapse:collapse;white-space:nowrap">
         <thead><tr>
           <th style="${thS};width:130px">Type</th><th style="${thS};width:135px">TX From</th><th style="${thS};width:135px">TX To</th>
           <th style="${thS};width:160px">UID</th><th style="${thS};width:110px">Pulled?</th><th style="${thS}">Promo Scheduling Code</th><th style="${thS};width:220px;white-space:normal">Content</th>
@@ -9032,7 +9032,7 @@ function renderRunOfShow(){
       </div>
     </div>
     <!-- Right sidebar: Add Item -->
-    ${canEdit&&!canEditScriptOnly?`<div style="width:280px;flex-shrink:0;background:#f8fafc;border-left:2px solid #e8edf5;display:flex;flex-direction:column;overflow-y:auto">
+    ${canEdit&&!canEditScriptOnly?`<div class="ros-side" style="width:280px;flex-shrink:0;background:#f8fafc;border-left:2px solid #e8edf5;display:flex;flex-direction:column;overflow-y:auto">
       <div style="padding:18px 18px 10px;font-size:16px;font-weight:800;color:#111827;border-bottom:1px solid #e8edf5;letter-spacing:.3px">+ Add Item</div>
       <div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px">
         <select id="ros-type-sel" style="width:100%;background:#f9fafb;border:1px solid #d1dae8;color:#111827;padding:12px 14px;border-radius:6px;font-size:16px">
@@ -10257,7 +10257,7 @@ function renderCallSheet(epNums){
           </div>`:''}
         </div>
         <div style="padding:8px 14px;background:#f8fafc;border-bottom:1px solid #d1dae8;font-size:13px;color:#9ca3af">${canEdit?'Edit the activity name and time inline · <b>▲ ▼</b> to reorder · <b>✕</b> to delete a row · ':''}Hold <kbd style="background:#f9fafb;border:1px solid #d1dae8;padding:1px 5px;border-radius:3px">Ctrl</kbd> / <kbd style="background:#f9fafb;border:1px solid #d1dae8;padding:1px 5px;border-radius:3px">⌘</kbd> to select multiple people</div>
-        <table style="width:100%;border-collapse:collapse">
+        <table class="cs-sched-tbl" style="width:100%;border-collapse:collapse">
           <thead><tr style="background:#f8fafc">
             <th style="padding:10px 12px;font-size:13px;font-weight:800;text-transform:uppercase;color:#6b7280;text-align:left;border-bottom:2px solid #d1dae8;min-width:200px">Activity</th>
             <th style="padding:10px 12px;font-size:13px;font-weight:800;text-transform:uppercase;color:#6b7280;text-align:left;border-bottom:2px solid #d1dae8;width:110px">Time</th>
@@ -12496,8 +12496,8 @@ function renderTranscripts(epNums){
     } else {
       rightPanel=`<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#9ca3af;font-size:16px;font-style:italic">Select a commission from the list to open its transcript</div>`;
     }
-    return trWrap(`<div style="display:flex;flex:1;min-height:0;overflow:hidden;background:#f8fafc">
-      <div style="width:300px;flex-shrink:0;border-right:1px solid #d1dae8;display:flex;flex-direction:column;background:#ffffff">
+    return trWrap(`<div class="tr-split${transcriptSelectedComm!==null?' tr-has-sel':''}" style="display:flex;flex:1;min-height:0;overflow:hidden;background:#f8fafc">
+      <div class="tr-list-pane" style="width:300px;flex-shrink:0;border-right:1px solid #d1dae8;display:flex;flex-direction:column;background:#ffffff">
         <div style="padding:12px 14px;border-bottom:1px solid #d1dae8;flex-shrink:0">
           <div style="font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Search by Allocated Episode</div>
           <select id="tr-ep-filter" style="width:100%;background:#f9fafb;border:1px solid #d1dae8;border-radius:6px;color:#111827;font-size:14px;padding:7px 10px;outline:none;font-family:inherit;box-sizing:border-box;margin-bottom:8px;cursor:pointer">
@@ -12528,7 +12528,7 @@ function renderTranscripts(epNums){
           }).join(''):`<div style="padding:20px 14px;font-size:13px;color:#9ca3af;font-style:italic;text-align:center">${_stF!=='all'?`No ${{draft:'Draft',inprogress:'In Progress',ready:'Ready',none:'not-started'}[_stF]} transcripts${transcriptEpFilter!=='all'?' in EP'+esc(transcriptEpFilter):''} 🎉`:`No commissions allocated to EP${esc(transcriptEpFilter)}`}</div>`}
         </div>
       </div>
-      <div style="flex:1;min-width:0;overflow:hidden">${rightPanel}</div>
+      <div class="tr-edit-pane" style="flex:1;min-width:0;overflow:hidden">${rightPanel}</div>
     </div>`);
   }
 
