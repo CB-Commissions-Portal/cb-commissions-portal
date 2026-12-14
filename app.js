@@ -286,7 +286,7 @@ function splitCsvLine(line,delim){
 }
 
 let db,auth,fbApp;
-const BUILD_VERSION='3.10.505';
+const BUILD_VERSION='3.10.506';
 const BUILD_DATE='26 Nov 2026';
 let currentUser=null,currentRole=null,comms=[],settings={contractedMinutes:438,epDates:{},epTypes:{},epOnAir:{}},users=[];
 let syncStatus='offline',unsubComms=null,unsubSettings=null,unsubROS=null,unsubLineups=null,unsubPP=null,unsubPPMeta=null,unsubPromo=null,unsubDeliverables=null,unsubPresCalData=null,unsubPresCalEnd=null,unsubCallSheets=null,unsubContracts=null,unsubMusicCues=null,unsubEndCredits=null,unsubStudioCrew=null,unsubStudioSched=null,unsubFCC=null,unsubLeaveBalances=null,unsubCommTranscripts=null,unsubLiveTranscripts=null,unsubSupplierRegs=null,unsubContractSigningLinks=null,unsubInvClients=null,unsubInvMyDetails=null,unsubInvoices=null,unsubPreRecords=null,unsubTravel=null;
@@ -915,7 +915,7 @@ const EPI_DISCLAIMER='Carte Blanche lineups are subject to change.';
 const EPI_THEMES=['REPORTAGE','INVESTIGATION','WEIRD AND WONDERFUL'];
 const EPI_LINK_KEYS=[['dstv','DStv Stream','https://stream.dstv.com'],['website','www.carteblanche.co.za','https://www.carteblanche.co.za'],['x','X','https://x.com/carteblanchetv'],['facebook','Facebook','https://www.facebook.com/carteblanchetv/'],['tiktok','TikTok','https://www.tiktok.com/@carteblanchetv101'],['bluesky','BlueSky','https://bsky.app/profile/carteblanche.co.za'],['instagram','Instagram','https://www.instagram.com/carteblanchetv/'],['youtube','YouTube','https://www.youtube.com/CarteBlancheTV']];
 let epiOpen=new Set(),epiJump=true,epiLinksOpen=false,epiSecOpen=new Set(); // epiSecOpen: '<ep>|epg' / '<ep>|ch' — sections start collapsed (v3.10.481)
-function epInfoCanEdit(){return['admin','deputyadmin','editorial'].includes(getEffectiveRole());}
+function epInfoCanEdit(){return['admin','deputyadmin','editorial','content'].includes(getEffectiveRole());}
 function epInfoOf(ep){const d=epInfoData[String(ep)]||{};const c=d.channel||{};
   return{epg:d.epg||'',synopsis:Array.isArray(d.synopsis)?d.synopsis:[],channel:{www:c.www||'',inserts:Array.isArray(c.inserts)?c.inserts:[]}};}
 function epiLinks(){const d=(epInfoData[EPI_LINKS_DOC]||{}).links||{};const o={};EPI_LINK_KEYS.forEach(([k,,def])=>{o[k]=d[k]!==undefined?d[k]:def;});return o;}
@@ -3541,7 +3541,7 @@ function renderEpisodeInfo(epNums){
     <a href="episode-information-guide.html" target="_blank" class="btn" style="font-size:15px;padding:8px 16px;font-weight:700;border-color:#9ca3af;color:#6b7280;text-decoration:none">? Guide</a>
     ${can?`<button class="btn primary" id="epi-save-all" style="font-size:15px;padding:8px 16px" title="Save every open episode and the footer links">💾 Save All</button>`:''}
     <button class="btn" id="epi-expand-all" style="font-size:15px;padding:8px 16px">${epiOpen.size&&epiOpen.size>=epNums.length?'Collapse All':'Expand All'}</button>`)}
-  <div style="padding:16px 24px">${can?'':`<div class="info-box" style="margin-bottom:14px">Read only — Editorial, Super Admin and Deputy Admin fill this in. Anyone can export.</div>`}
+  <div style="padding:16px 24px">${can?'':`<div class="info-box" style="margin-bottom:14px">Read only — Editorial, Content, Super Admin and Deputy Admin fill this in. Anyone can export.</div>`}
     ${epiLinksBoxHtml(can)}
     ${cards||`<div style="color:#6b7280;padding:32px;text-align:center;font-size:16px">No episodes yet.</div>`}
   </div></div>`;
